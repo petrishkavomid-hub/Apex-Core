@@ -26,19 +26,20 @@ class SideDrawer(
     private var expanded = false
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).toInt()
 
-    fun build(): LinearLayout {
+    fun build(): ScrollView {
         val prefs = act.getSharedPreferences("apex_prefs", Context.MODE_PRIVATE)
+        val rootScroll = ScrollView(act).apply { setBackgroundColor(Theme.BG_PANEL) }
         val nav = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.BG_PANEL); setPadding(dp(16), dp(22), dp(16), dp(16))
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(22), dp(16), dp(24))
         }
 
         val profile = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12)); background = Theme.glassBox(16f, act)
+            setPadding(dp(14), dp(14), dp(14), dp(14)); background = Theme.glassBox(16f, act)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
         }
         avatarIv = ImageView(act).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)); scaleType = ImageView.ScaleType.CENTER_CROP
             val b64 = prefs.getString("avatar_b64", null)
             val bmp = if (!b64.isNullOrBlank()) {
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
@@ -48,32 +49,34 @@ class SideDrawer(
             setOnClickListener { onPickAvatar() }
         }
         val nameCol = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             setOnClickListener { editName() }
         }
         nameTv = TextView(act).apply {
-            text = prefs.getString("user_name", "Пользователь"); setTextColor(Color.WHITE); textSize = 15f; setTypeface(null, Typeface.BOLD)
+            text = prefs.getString("user_name", "Пользователь"); setTextColor(Color.WHITE); textSize = 17f; setTypeface(null, Typeface.BOLD)
         }
         nameCol.addView(nameTv)
-        nameCol.addView(TextView(act).apply { text = "Нажмите для смены ника"; setTextColor(Theme.TEXT_MUTED); textSize = 11f })
+        nameCol.addView(TextView(act).apply { text = "Нажмите для смены ника"; setTextColor(Theme.TEXT_MUTED); textSize = 12f })
         profile.addView(avatarIv); profile.addView(nameCol)
-                val newBtn = TextView(act).apply {
-            text = "+   Новый диалог"; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(16), dp(12), dp(16), dp(12)); background = Theme.glassBox(14f, act, Theme.ACCENT_DARK, Theme.ACCENT)
+
+        val newBtn = TextView(act).apply {
+            text = "+   Новый диалог"; setTextColor(Color.WHITE); textSize = 16f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(16), dp(14), dp(16), dp(14)); background = Theme.glassBox(14f, act, Theme.ACCENT_DARK, Theme.ACCENT)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
             applySpring(); setOnClickListener { onNewChat(); onClose() }
         }
 
         val histScroll = ScrollView(act).apply {
-            visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(-1, dp(165)).apply { topMargin = dp(4) }
+            visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(-1, dp(160)).apply { bottomMargin = dp(10) }
         }
         histList = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         histScroll.addView(histList)
 
         val histToggle = TextView(act).apply {
-            text = "История диалогов   ▾"; setTextColor(Theme.TEXT_SUB); textSize = 13f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(14), dp(11), dp(14), dp(11)); background = Theme.glassBox(12f, act)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+            text = "История диалогов   ▾"; setTextColor(Theme.TEXT_SUB); textSize = 15f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(16), dp(14), dp(16), dp(14)); background = Theme.glassBox(14f, act)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
             setOnClickListener {
                 expanded = !expanded
                 text = if (expanded) "История диалогов   ▴" else "История диалогов   ▾"
@@ -85,37 +88,40 @@ class SideDrawer(
             }
         }
 
-        val div = View(act).apply { setBackgroundColor(Theme.BORDER_GLASS); layoutParams = LinearLayout.LayoutParams(-1, 1).apply { setMargins(0, dp(10), 0, dp(8)) } }
-
-        fun item(label: String, color: Int = Theme.TEXT_SUB, click: () -> Unit) = TextView(act).apply {
-            text = label; setTextColor(color); textSize = 13f; setPadding(dp(10), dp(10), dp(10), dp(10))
-            setOnClickListener { click() }
+        fun cardItem(label: String, color: Int = Theme.TEXT_MAIN, click: () -> Unit) = TextView(act).apply {
+            text = label; setTextColor(color); textSize = 15f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(16), dp(14), dp(16), dp(14)); background = Theme.glassBox(14f, act)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            applySpring(); setOnClickListener { click() }
         }
 
-        val voiceOn = item("Включить голосовой режим", Theme.ACCENT) { onVoiceMode(true); onClose() }
-        val voiceOff = item("Выключить голосовой режим", Color.parseColor("#F87171")) { onVoiceMode(false) }
+        val voiceOn = cardItem("Включить голосовой режим", Theme.ACCENT) { onVoiceMode(true); onClose() }
+        val voiceOff = cardItem("Выключить голосовой режим", Color.parseColor("#F87171")) { onVoiceMode(false) }
 
         var autoSpk = prefs.getBoolean("auto_speak", false)
         val speakBtn = TextView(act).apply {
             text = if (autoSpk) "Автоозвучка ответов: ВКЛ" else "Автоозвучка ответов: ВЫКЛ"
-            setTextColor(if (autoSpk) Theme.ACCENT else Theme.TEXT_SUB); textSize = 13f; setPadding(dp(10), dp(10), dp(10), dp(10))
+            setTextColor(if (autoSpk) Theme.ACCENT else Theme.TEXT_MAIN); textSize = 15f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(16), dp(14), dp(16), dp(14)); background = Theme.glassBox(14f, act)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
             setOnClickListener {
                 autoSpk = !autoSpk; prefs.edit().putBoolean("auto_speak", autoSpk).apply()
                 text = if (autoSpk) "Автоозвучка ответов: ВКЛ" else "Автоозвучка ответов: ВЫКЛ"
-                setTextColor(if (autoSpk) Theme.ACCENT else Theme.TEXT_SUB); onAutoSpeakChanged(autoSpk)
+                setTextColor(if (autoSpk) Theme.ACCENT else Theme.TEXT_MAIN); onAutoSpeakChanged(autoSpk)
             }
         }
 
-        val notesBtn = item("Быстрые заметки", Theme.TEXT_MAIN) { onClose(); Dialogs.showNotes(act) }
-        val spacer = View(act).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
-        val rateBtn = item("Оценить Apex AI", Theme.ACCENT) { onClose(); Dialogs.showRating(act) }
-        val permBtn = item("Разрешения") { onClose(); Dialogs.showPermissions(act) }
-        val aboutBtn = item("О приложении") { onClose(); Dialogs.showAbout(act) }
+        val notesBtn = cardItem("Быстрые заметки") { onClose(); Dialogs.showNotes(act) }
+        val div = View(act).apply { setBackgroundColor(Theme.BORDER_GLASS); layoutParams = LinearLayout.LayoutParams(-1, 1).apply { setMargins(0, dp(4), 0, dp(12)) } }
+        val rateBtn = cardItem("Оценить Apex AI", Theme.ACCENT) { onClose(); Dialogs.showRating(act) }
+        val permBtn = cardItem("Разрешения") { onClose(); Dialogs.showPermissions(act) }
+        val aboutBtn = cardItem("О приложении") { onClose(); Dialogs.showAbout(act) }
 
         nav.addView(profile); nav.addView(newBtn); nav.addView(histToggle); nav.addView(histScroll)
-        nav.addView(div); nav.addView(voiceOn); nav.addView(voiceOff); nav.addView(speakBtn); nav.addView(notesBtn)
-        nav.addView(spacer); nav.addView(rateBtn); nav.addView(permBtn); nav.addView(aboutBtn)
-        return nav
+        nav.addView(voiceOn); nav.addView(voiceOff); nav.addView(speakBtn); nav.addView(notesBtn)
+        nav.addView(div); nav.addView(rateBtn); nav.addView(permBtn); nav.addView(aboutBtn)
+        rootScroll.addView(nav)
+        return rootScroll
     }
 
     private fun editName() {
@@ -138,8 +144,8 @@ class SideDrawer(
         all.keys().forEach { id ->
             val obj = all.optJSONObject(id) ?: return@forEach
             val tv = TextView(act).apply {
-                text = "—  " + obj.optString("title", "Диалог"); setTextColor(Theme.TEXT_SUB); textSize = 13f
-                maxLines = 1; setPadding(dp(12), dp(8), dp(12), dp(8))
+                text = "—  " + obj.optString("title", "Диалог"); setTextColor(Theme.TEXT_SUB); textSize = 14f
+                maxLines = 1; setPadding(dp(14), dp(10), dp(14), dp(10))
                 setOnClickListener {
                     val arr = obj.optJSONArray("msgs") ?: JSONArray()
                     val list = mutableListOf<Pair<String, String>>()
