@@ -23,9 +23,9 @@ jobs:
       - name: Prepare Logo
         run: |
           mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-xxxhdpi
-          cp fbe20faddd61f1b664da40d51381c9_1.jpeg app/src/main/res/drawable/apex_center_logo.jpg
-          cp fbe20faddd61f1b664da40d51381c9_1.jpeg app/src/main/res/mipmap-xxxhdpi/ic_launcher.jpg
-          cp fbe20faddd61f1b664da40d51381c9_1.jpeg app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.jpg
+          cp fbe20f* app/src/main/res/drawable/apex_center_logo.jpg
+          cp fbe20f* app/src/main/res/mipmap-xxxhdpi/ic_launcher.jpg
+          cp fbe20f* app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.jpg
       - run: gradle assembleDebug --no-daemon
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
