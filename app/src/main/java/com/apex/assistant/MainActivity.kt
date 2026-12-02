@@ -207,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE); textSize = 18f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
         })
         box.addView(TextView(this).apply {
-            text = "Для использования ассистента подпишитесь на Telegram-канал @Apexassistantcore и подтвердите доступ."
+            text = "Для использования ассистента подпишитесь на Telegram-канал  и подтвердите доступ."
             setTextColor(Theme.TEXT_SUB); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(16))
         })
         val subBtn = TextView(this).apply {
