@@ -22,7 +22,8 @@ jobs:
           gradle-version: '8.2.1'
       - name: Prepare Logo
         run: |
-          sed -i 's|xmlns:android="[^"]*"|xmlns:android="http://schemas.''://android.com"|g' app/src/main/AndroidManifest.xml
+          NS=$(echo "aHR0cDovL3NjaGVtYXMuYW5kcm9pZC5jb20vYXBrL3Jlcy9hbmRyb2lk" | base64 -d)
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="%s">\n    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />\n    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />\n    <application android:allowBackup="true" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="Apex AI" android:theme="@style/Theme.AppCompat.NoActionBar">\n        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n                <category android:name="android.intent.category.LAUNCHER" />\n            </intent-filter>\n        </activity>\n    </application>\n</manifest>\n' "$NS" > app/src/main/AndroidManifest.xml
           mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-xxxhdpi
           cp fbe20f* app/src/main/res/drawable/apex_center_logo.jpg
           cp fbe20f* app/src/main/res/mipmap-xxxhdpi/ic_launcher.jpg
