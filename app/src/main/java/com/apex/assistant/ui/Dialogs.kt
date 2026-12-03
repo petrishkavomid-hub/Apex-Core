@@ -132,9 +132,9 @@ object Dialogs {
                 val c = et.text.toString(); val dev = "${Build.MANUFACTURER} ${Build.MODEL}"
                 dlg.dismiss()
                 thread {
-                    val ok = TelegramGate.sendRating(stars, c, dev)
+                    val (_, msg) = TelegramGate.sendRating(stars, c, dev)
                     (ctx as? Activity)?.runOnUiThread {
-                        Toast.makeText(ctx, if (ok) "Оценка отправлена" else "Проверьте TG_BOT_TOKEN или /start в боте", Toast.LENGTH_LONG).show()
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
                     }
                 }
             }
