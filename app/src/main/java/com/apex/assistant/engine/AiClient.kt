@@ -10,9 +10,9 @@ import java.net.URL
 
 object AiClient {
     private fun groqUrl() = String(Base64.decode("aHR0cHM6Ly9hcGkuZ3JvcS5jb20vb3BlbmFpL3YxL2NoYXQvY29tcGxldGlvbnM=", Base64.DEFAULT))
-    private fun pollUrl() = String(Base64.decode("aHR0cHM6Ly9nZW4ucG9sbGluYXRpb25zLmFpL3YxL2NoYXQvY29tcGxldGlvbnM=", Base64.DEFAULT))
+    private fun freeVisionUrl() = String(Base64.decode("aHR0cHM6Ly90ZXh0LnBvbGxpbmF0aW9ucy5haS9vcGVuYWk=", Base64.DEFAULT))
 
-    private const val SYS_PROMPT = "Ты Apex AI — живой, харизматичный и умный ассистент, созданный Derek Stealth. Общайся тепло, дружелюбно и с лёгким юмором, но без клоунады и без смайликов. На обычные вопросы отвечай кратко и по делу (2-4 строки). Если просят написать стих, разобрать тему или описать фото — отвечай развёрнуто и красиво. Если человеку грустно или тяжело — искренне поддержи, но мягко напомни, что ты ИИ и не заменяешь живых людей и близких. Если человек пишет о суициде или причинении себе вреда — бережно поддержи, попроси обратиться к близким или специалистам и обязательно дай бесплатные телефоны экстренной психологической помощи: 8-800-333-44-34 (РФ) и единый номер экстренных служб 112."
+    private const val SYS_PROMPT = "Ты Apex AI — живой, харизматичный и умный ассистент, созданный Derek Stealth. Общайся тепло, дружелюбно и с лёгким юмором, но без клоунады и без смайликов. На обычные вопросы отвечай кратко и по делу (2-4 строки). Если просят написать стих, разобрать тему или описать фото — отвечай развёрнуто и красиво. Если человеку просто грустно или тяжело — искренне и по-дружески поддержи, без шаблонных фраз и БЕЗ каких-либо телефонных номеров, но мягко напомни, что ты ИИ и не заменяешь живых людей и близких. И ТОЛЬКО если пользователь прямо пишет о суициде, самоубийстве или причинении себе вреда — бережно поддержи и дай бесплатные телефоны экстренной психологической помощи: 8-800-333-44-34 (РФ) и единый номер 112."
 
     fun ask(history: List<Pair<String, String>>, imagesBase64: List<String>): String {
         if (imagesBase64.isNotEmpty()) return askVision(history.lastOrNull()?.second ?: "", imagesBase64)
@@ -50,31 +50,29 @@ object AiClient {
     }
 
     private fun askVision(question: String, images: List<String>): String {
-        val pKey = BuildConfig.POLL_KEY.trim()
-        val q = question.ifBlank { "Подробно опиши, что изображено на этих фото, на русском языке." }
+        val q = question.ifBlank { "Подробно опиши, что изображено на этом фото, на русском языке." }
         val parts = JSONArray().put(JSONObject().put("type", "text").put("text", q))
         images.forEach { b64 ->
             parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$b64")))
         }
         val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", parts))
 
-        for (mdl in listOf("openai", "gemini", "claude-fast")) {
+        for (mdl in listOf("openai", "openai-large", "mistral")) {
             try {
-                val payload = JSONObject().put("model", mdl).put("messages", msgs)
-                val c = URL(pollUrl()).openConnection() as HttpURLConnection
+                val payload = JSONObject().put("model", mdl).put("messages", msgs).put("private", true)
+                val c = URL(freeVisionUrl()).openConnection() as HttpURLConnection
                 c.requestMethod = "POST"
                 c.setRequestProperty("Content-Type", "application/json")
-                if (pKey.isNotBlank()) c.setRequestProperty("Authorization", "Bearer $pKey")
                 c.connectTimeout = 12000; c.readTimeout = 35000; c.doOutput = true
                 OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
                 val code = c.responseCode
                 val raw = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
                 if (code in 200..299 && raw.trim().startsWith("{")) {
                     val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
-                    if (ans.isNotBlank()) return ans
+                    if (ans.isNotBlank() && !ans.contains("pollinations.ai/quests")) return ans
                 }
             } catch (_: Exception) {}
         }
-        return "Не удалось распознать изображения. Проверьте ключ POLL_KEY или попробуйте ещё раз."
+        return "Сервер распознавания фото временно перегружен. Попробуйте ещё раз через минуту."
     }
 }
