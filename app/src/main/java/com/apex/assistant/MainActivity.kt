@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = null
                 if (continuousVoice && !voice.isListening) {
-                    micBtn.postDelayed({ if (continuousVoice && !voice.isListening) toggleMic(true) }, 700)
+                    micBtn.postDelayed({ if (continuousVoice && !voice.isListening) startWakeMonitor() }, 500)
                 }
             }
         }
@@ -190,8 +190,8 @@ class MainActivity : AppCompatActivity() {
             onVoiceMode = { on ->
                 continuousVoice = on; prefs.edit().putBoolean("continuous_voice", on).apply()
                 Toast.makeText(this, if (on) "Голосовой режим включён" else "Голосовой режим выключен", Toast.LENGTH_SHORT).show()
-                if (on && !voice.isListening) micBtn.postDelayed({ toggleMic(true) }, 400)
-                else if (!on) { voice.stopListen(); voice.stopSpeak() }
+                if (on) startWakeMonitor()
+                else { voice.stopListen(); voice.stopSpeak(); micBtn.setColorFilter(Color.WHITE) }
             },
             onAutoSpeakChanged = { autoSpeak = it },
             onClose = { drawer.closeDrawers() }
@@ -222,6 +222,7 @@ class MainActivity : AppCompatActivity() {
         splash.postDelayed({
             splash.animate().alpha(0f).setDuration(260).withEndAction {
                 root.removeView(splash); checkSub(); UpdateChecker.check(this)
+                if (continuousVoice) startWakeMonitor()
             }.start()
         }, 1580)
         side.refreshHistory()
@@ -302,6 +303,14 @@ class MainActivity : AppCompatActivity() {
         else { activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = btn; btn.text = "Стоп"; voice.speak(text) }
     }
 
+    private fun startWakeMonitor() {
+        if (!continuousVoice) return
+        micBtn.setColorFilter(Color.parseColor("#A1A1AA"))
+        voice.startSilentMonitor {
+            if (continuousVoice && !voice.isListening) toggleMic(true)
+        }
+    }
+
     private fun isWakeWord(low: String): Boolean {
         return listOf("апекс", "апикс", "апенс", "апек", "apex").any { low.contains(it) }
     }
@@ -315,7 +324,9 @@ class MainActivity : AppCompatActivity() {
         activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = null
         if (!wakeWordMode && voice.isListening) {
             voice.stopListen(); micBtn.setColorFilter(Color.WHITE)
-            micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start(); return
+            micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+            if (continuousVoice) startWakeMonitor()
+            return
         }
         micBtn.setColorFilter(if (wakeWordMode) Color.parseColor("#A1A1AA") else Color.parseColor("#EF4444"))
         voice.startListen(
@@ -324,15 +335,22 @@ class MainActivity : AppCompatActivity() {
                 micBtn.setColorFilter(Color.WHITE); micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
                 val clean = said?.trim() ?: ""
                 val low = clean.lowercase()
-                if (clean.isEmpty()) return@startListen
-                if (isStopWord(low)) { voice.stopSpeak(); return@startListen }
+                if (clean.isEmpty()) {
+                    if (continuousVoice) startWakeMonitor()
+                    return@startListen
+                }
+                if (isStopWord(low)) {
+                    voice.stopSpeak()
+                    if (continuousVoice) startWakeMonitor()
+                    return@startListen
+                }
                 if (wakeWordMode) {
                     if (isWakeWord(low)) {
                         val after = low.replace(Regex(".*?(апекс|апикс|апенс|апек|apex)[,\\s]*"), "").trim()
                         if (after.length > 1) send(after)
                         else { voice.speak("Слушаю"); micBtn.postDelayed({ toggleMic(false) }, 900) }
                     } else if (continuousVoice) {
-                        micBtn.postDelayed({ if (continuousVoice && !voice.isListening) toggleMic(true) }, 1400)
+                        startWakeMonitor()
                     }
                 } else {
                     val afterWake = if (isWakeWord(low)) low.replace(Regex(".*?(апекс|апикс|апенс|апек|apex)[,\\s]*"), "").trim() else clean
@@ -371,7 +389,9 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 chatBox.removeView(think); msgs.add("assistant" to reply)
                 ChatBubbles.addBot(this, chatBox, scroll, reply) { btn -> handleSpeak(reply, btn) }
-                saveChat(); if (voiceText != null || autoSpeak) voice.speak(reply)
+                saveChat()
+                if (voiceText != null || autoSpeak) voice.speak(reply)
+                else if (continuousVoice) startWakeMonitor()
             }
         }
     }
