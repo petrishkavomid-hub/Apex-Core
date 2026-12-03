@@ -41,6 +41,13 @@ class MainActivity : AppCompatActivity() {
     private var chatId = UUID.randomUUID().toString()
     private val msgs = mutableListOf<Pair<String, String>>()
 
+    private val greetings = listOf(
+        "Чем помочь сегодня?", "С чего начнём?", "Чем могу помочь?",
+        "Добро пожаловать в Apex", "О чём подумаем сегодня?", "Какая задача стоит сейчас?",
+        "Готов к работе. Спрашивай", "Что разберём в первую очередь?", "Есть идея или вопрос?",
+        "Чем займёмся сегодня?", "Напиши или скажи — я слушаю", "Какой план на сегодня?"
+    )
+
     private val pickAvatar = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri ?: return@registerForActivityResult
         val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return@registerForActivityResult
@@ -101,7 +108,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         val newTop = TextView(this).apply {
-            text = "+"; setTextColor(Theme.ACCENT); textSize = 24f; gravity = Gravity.CENTER
+            text = "+"; setTextColor(Color.WHITE); textSize = 24f; gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)); applySpring()
             setOnClickListener { resetChat() }
         }
@@ -113,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         }
         hero.addView(LiquidOrbView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(195), dp(195)) })
         heroTitle = TextView(this).apply {
-            text = "Чем помочь сегодня?"; setTextColor(Color.WHITE); textSize = 23f
+            text = greetings.random(); setTextColor(Color.WHITE); textSize = 23f
             gravity = Gravity.CENTER; setTypeface(null, Typeface.BOLD); setPadding(0, dp(16), 0, dp(6))
         }
         hero.addView(heroTitle)
@@ -131,7 +138,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(14), dp(6), dp(14), dp(6)); background = Theme.glassBox(14f, this@MainActivity)
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(16); bottomMargin = dp(6) }
         }
-        photoTxt = TextView(this).apply { setTextColor(Theme.ACCENT); textSize = 12f }
+        photoTxt = TextView(this).apply { setTextColor(Color.WHITE); textSize = 12f }
         val rmPhoto = TextView(this).apply {
             text = "   ×"; setTextColor(Color.parseColor("#F87171")); textSize = 15f
             setOnClickListener { pendingImgB64 = null; photoChip.visibility = View.GONE }
@@ -155,14 +162,14 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         micBtn = ImageView(this).apply {
-            setImageResource(android.R.drawable.ic_btn_speak_now); setColorFilter(Theme.ACCENT)
+            setImageResource(android.R.drawable.ic_btn_speak_now); setColorFilter(Color.WHITE)
             setPadding(dp(8), dp(8), dp(8), dp(8)); background = Theme.glassBox(99f, this@MainActivity)
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(6) }
             applySpring(); setOnClickListener { toggleMic(false) }
         }
         val sendBtn = TextView(this).apply {
-            text = "↑"; setTextColor(Color.WHITE); textSize = 18f; setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER; background = Theme.glassBox(99f, this@MainActivity, Theme.ACCENT_DARK, Theme.ACCENT)
+            text = "↑"; setTextColor(Color.BLACK); textSize = 18f; setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER; background = Theme.glassBox(99f, this@MainActivity, Color.WHITE, Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)); applySpring(); setOnClickListener { send() }
         }
         capIn.addView(addBtn); capIn.addView(input); capIn.addView(micBtn); capIn.addView(sendBtn); cap.addView(capIn)
@@ -181,7 +188,7 @@ class MainActivity : AppCompatActivity() {
             onClose = { drawer.closeDrawers() }
         )
         drawer.addView(frame, DrawerLayout.LayoutParams(-1, -1))
-        drawer.addView(side.build(), DrawerLayout.LayoutParams(dp(290), -1, Gravity.START))
+        drawer.addView(side.build(), DrawerLayout.LayoutParams(-1, -1, Gravity.START))
         setContentView(drawer)
         side.refreshHistory()
         checkSub()
@@ -200,7 +207,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("apex_prefs", Context.MODE_PRIVATE)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(22), dp(22), dp(22))
-            background = Theme.glassBox(20f, this@MainActivity, Theme.BG_PANEL, Theme.ACCENT_DARK)
+            background = Theme.glassBox(20f, this@MainActivity, Theme.BG_PANEL, Color.parseColor("#2E2E36"))
         }
         box.addView(TextView(this).apply {
             text = if (unsub) "Подписка на канал приостановлена" else "Доступ к Apex AI"
@@ -211,9 +218,9 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Theme.TEXT_SUB); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(16))
         })
         val subBtn = TextView(this).apply {
-            text = "Подписаться на канал"; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD)
+            text = "Подписаться на канал"; setTextColor(Color.BLACK); textSize = 14f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = Theme.glassBox(14f, this@MainActivity, Theme.ACCENT_DARK, Theme.ACCENT)
+            background = Theme.glassBox(14f, this@MainActivity, Color.WHITE, Color.WHITE)
             setOnClickListener {
                 val url = Uri.Builder().scheme("https").authority("t.me").appendPath("Apexassistantcore").build()
                 startActivity(Intent(Intent.ACTION_VIEW, url))
@@ -234,6 +241,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun resetChat() {
         chatId = UUID.randomUUID().toString(); msgs.clear(); chatBox.removeAllViews()
+        heroTitle.text = greetings.random()
         scroll.visibility = View.GONE; hero.alpha = 0f; hero.visibility = View.VISIBLE
         hero.animate().alpha(1f).setDuration(220).start(); voice.stopSpeak()
     }
@@ -255,14 +263,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleMic(wakeWordMode: Boolean = false) {
         if (!wakeWordMode && voice.isListening) {
-            voice.stopListen(); micBtn.setColorFilter(Theme.ACCENT)
+            voice.stopListen(); micBtn.setColorFilter(Color.WHITE)
             micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start(); return
         }
-        micBtn.setColorFilter(if (wakeWordMode) Color.parseColor("#38BDF8") else Color.parseColor("#EF4444"))
+        micBtn.setColorFilter(if (wakeWordMode) Color.parseColor("#A1A1AA") else Color.parseColor("#EF4444"))
         voice.startListen(silent = wakeWordMode,
             onRms = { v -> if (!wakeWordMode) { val s = 1f + v.coerceIn(0f, 10f) / 35f; micBtn.scaleX = s; micBtn.scaleY = s } },
             onResult = { said ->
-                micBtn.setColorFilter(Theme.ACCENT); micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                micBtn.setColorFilter(Color.WHITE); micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
                 val clean = said?.trim() ?: ""
                 if (wakeWordMode) {
                     val low = clean.lowercase()
