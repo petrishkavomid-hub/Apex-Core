@@ -7,6 +7,15 @@ android {
     namespace = "com.apex.assistant"
     compileSdk = 34
 
+    signingConfigs {
+        create("apexSign") {
+            storeFile = file("apex_sign.jks")
+            storePassword = "apex_password_50"
+            keyAlias = "apex_key"
+            keyPassword = "apex_password_50"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.apex.assistant"
         minSdk = 26
@@ -21,6 +30,12 @@ android {
         buildConfigField("String", "TG_BOT_TOKEN", "\"$tgTok\"")
         buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
         buildConfigField("String", "VISION_KEY", "\"$visionKey\"")
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("apexSign")
+        }
     }
 
     buildFeatures {
