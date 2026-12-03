@@ -16,11 +16,11 @@ android {
         versionName = "5.0.$runNum"
         val tgTok = System.getenv("TG_BOT_TOKEN") ?: ""
         val groqKey = System.getenv("GROQ_KEY") ?: ""
-        val pollKey = System.getenv("POLL_KEY") ?: ""
+        val visionKey = System.getenv("VISION_KEY") ?: ""
         buildConfigField("int", "BUILD_NUM", "$runNum")
         buildConfigField("String", "TG_BOT_TOKEN", "\"$tgTok\"")
         buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
-        buildConfigField("String", "POLL_KEY", "\"$pollKey\"")
+        buildConfigField("String", "VISION_KEY", "\"$visionKey\"")
     }
 
     buildFeatures {
