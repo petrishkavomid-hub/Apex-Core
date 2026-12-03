@@ -31,6 +31,7 @@ jobs:
       - run: gradle assembleDebug --no-daemon
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v5.0.${{ github.run_number }}
