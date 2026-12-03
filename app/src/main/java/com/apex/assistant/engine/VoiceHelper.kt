@@ -44,14 +44,17 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
 
     fun stopSpeak() { tts?.stop() }
 
-    fun startListen(silent: Boolean = false, onRms: (Float) -> Unit, onResult: (String?) -> Unit) {
+    fun startListen(onRms: (Float) -> Unit, onResult: (String?) -> Unit) {
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
             onResult(null); return
         }
+        if (!SpeechRecognizer.isRecognitionAvailable(act)) {
+            onResult(null); return
+        }
         stopSpeak()
         isListening = true
-        sr?.destroy()
+        try { sr?.destroy() } catch (_: Exception) {}
         sr = SpeechRecognizer.createSpeechRecognizer(act).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(p: Bundle?) {}
@@ -74,9 +77,9 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
         }
-        sr?.startListening(intent)
+        try { sr?.startListening(intent) } catch (_: Exception) { isListening = false; onResult(null) }
     }
 
-    fun stopListen() { isListening = false; sr?.cancel() }
-    fun destroy() { sr?.destroy(); tts?.shutdown() }
+    fun stopListen() { isListening = false; try { sr?.cancel() } catch (_: Exception) {} }
+    fun destroy() { try { sr?.destroy(); tts?.shutdown() } catch (_: Exception) {} }
 }
