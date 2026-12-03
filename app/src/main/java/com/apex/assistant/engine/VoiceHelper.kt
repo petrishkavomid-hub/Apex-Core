@@ -3,12 +3,16 @@ package com.apex.assistant.engine
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -24,6 +28,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var sr: SpeechRecognizer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var monitoring = false
     @Volatile private var speaking = false
     var isListening = false
@@ -44,6 +49,22 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         })
     }
 
+    private fun muteBeepBriefly() {
+        try {
+            val am = act.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prevSys = am.getStreamVolume(AudioManager.STREAM_SYSTEM)
+            val prevNotif = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+            am.setStreamVolume(AudioManager.STREAM_SYSTEM, 0, 0)
+            am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
+            mainHandler.postDelayed({
+                try {
+                    am.setStreamVolume(AudioManager.STREAM_SYSTEM, prevSys, 0)
+                    am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, prevNotif, 0)
+                } catch (_: Exception) {}
+            }, 450)
+        } catch (_: Exception) {}
+    }
+
     fun speak(text: String) {
         if (!ttsReady) { speaking = false; onDoneSpeaking(); return }
         stopSilentMonitor()
@@ -60,7 +81,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         monitoring = true
         thread {
-            Thread.sleep(1100)
+            Thread.sleep(900)
             if (!monitoring || isListening || speaking) { monitoring = false; return@thread }
             val rate = 8000
             val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -79,7 +100,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                         var sum = 0L
                         for (i in 0 until read) sum += abs(buf[i].toInt())
                         val avg = sum / read
-                        if (avg > 1150) hits++ else hits = 0
+                        if (avg > 950) hits++ else hits = 0
                         if (hits >= 3) {
                             monitoring = false
                             act.runOnUiThread { onVoiceDetected() }
@@ -108,6 +129,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         }
         stopSpeak()
         isListening = true
+        muteBeepBriefly()
         try { sr?.destroy() } catch (_: Exception) {}
         sr = SpeechRecognizer.createSpeechRecognizer(act).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -128,8 +150,9 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4500L)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
         }
         try { sr?.startListening(intent) } catch (_: Exception) { isListening = false; onResult(null) }
     }
