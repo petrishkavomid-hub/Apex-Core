@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var voice: VoiceHelper
     private var activeSpeakBtn: TextView? = null
-    private var pendingImgB64: String? = null
+    private val pendingImgs = mutableListOf<String>()
     private var continuousVoice = false
     private var autoSpeak = false
     private var chatId = UUID.randomUUID().toString()
@@ -61,14 +61,20 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Аватарка обновлена", Toast.LENGTH_SHORT).show()
     }
 
-    private val pickPhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        uri ?: return@registerForActivityResult
-        val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return@registerForActivityResult
-        val r = minOf(480f / bmp.width, 480f / bmp.height, 1f)
-        val sc = Bitmap.createScaledBitmap(bmp, (bmp.width * r).toInt(), (bmp.height * r).toInt(), true)
-        val out = ByteArrayOutputStream().also { sc.compress(Bitmap.CompressFormat.JPEG, 55, it) }
-        pendingImgB64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        photoTxt.text = "Изображение прикреплено"; photoChip.visibility = View.VISIBLE
+    private val pickPhotos = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@registerForActivityResult
+        pendingImgs.clear()
+        uris.take(4).forEach { uri ->
+            val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return@forEach
+            val r = minOf(480f / bmp.width, 480f / bmp.height, 1f)
+            val sc = Bitmap.createScaledBitmap(bmp, (bmp.width * r).toInt(), (bmp.height * r).toInt(), true)
+            val out = ByteArrayOutputStream().also { sc.compress(Bitmap.CompressFormat.JPEG, 55, it) }
+            pendingImgs.add(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+        }
+        if (pendingImgs.isNotEmpty()) {
+            photoTxt.text = if (pendingImgs.size == 1) "Изображение прикреплено" else "Прикреплено фото: ${pendingImgs.size}"
+            photoChip.visibility = View.VISIBLE
+        }
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -85,7 +91,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = null
                 if (continuousVoice && !voice.isListening) {
-                    micBtn.postDelayed({ if (continuousVoice && !voice.isListening) toggleMic() }, 700)
+                    micBtn.postDelayed({ if (continuousVoice && !voice.isListening) toggleMic(false) }, 700)
                 }
             }
         }
@@ -143,10 +149,10 @@ class MainActivity : AppCompatActivity() {
         photoTxt = TextView(this).apply { setTextColor(Color.WHITE); textSize = 12f }
         val rmPhoto = TextView(this).apply {
             text = "   ×"; setTextColor(Color.parseColor("#F87171")); textSize = 15f
-            setOnClickListener { pendingImgB64 = null; photoChip.visibility = View.GONE }
+            setOnClickListener { pendingImgs.clear(); photoChip.visibility = View.GONE }
         }
         photoChip.addView(photoTxt); photoChip.addView(rmPhoto)
-                val cap = LiquidCapsuleLayout(this).apply {
+               val cap = LiquidCapsuleLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(4), dp(12), dp(12)) }
         }
         val capIn = LinearLayout(this).apply {
@@ -156,7 +162,7 @@ class MainActivity : AppCompatActivity() {
         val addBtn = TextView(this).apply {
             text = "+"; setTextColor(Theme.TEXT_SUB); textSize = 21f; gravity = Gravity.CENTER
             background = Theme.glassBox(99f, this@MainActivity); layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-            applySpring(); setOnClickListener { pickPhoto.launch("image/*") }
+            applySpring(); setOnClickListener { pickPhotos.launch("image/*") }
         }
         input = EditText(this).apply {
             hint = "Запрос к Apex AI..."; setHintTextColor(Theme.TEXT_MUTED); setTextColor(Color.WHITE)
@@ -167,7 +173,7 @@ class MainActivity : AppCompatActivity() {
             setImageResource(android.R.drawable.ic_btn_speak_now); setColorFilter(Color.WHITE)
             setPadding(dp(8), dp(8), dp(8), dp(8)); background = Theme.glassBox(99f, this@MainActivity)
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(6) }
-            applySpring(); setOnClickListener { toggleMic() }
+            applySpring(); setOnClickListener { toggleMic(false) }
         }
         val sendBtn = TextView(this).apply {
             text = "↑"; setTextColor(Color.BLACK); textSize = 18f; setTypeface(null, Typeface.BOLD)
@@ -184,7 +190,7 @@ class MainActivity : AppCompatActivity() {
             onVoiceMode = { on ->
                 continuousVoice = on; prefs.edit().putBoolean("continuous_voice", on).apply()
                 Toast.makeText(this, if (on) "Голосовой режим включён" else "Голосовой режим выключен", Toast.LENGTH_SHORT).show()
-                if (on && !voice.isListening) micBtn.postDelayed({ toggleMic() }, 400)
+                if (on && !voice.isListening) micBtn.postDelayed({ toggleMic(false) }, 400)
                 else if (!on) { voice.stopListen(); voice.stopSpeak() }
             },
             onAutoSpeakChanged = { autoSpeak = it },
@@ -194,7 +200,7 @@ class MainActivity : AppCompatActivity() {
         drawer.addView(side.build(), DrawerLayout.LayoutParams(-1, -1, Gravity.START))
 
         val root = FrameLayout(this)
-        root.addView(drawer, FrameLayout.LayoutParams(-1, -1))
+        root.addView(drawer, DrawerLayout.LayoutParams(-1, -1))
         val splash = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val splashLogo = ImageView(this).apply {
             Theme.whiteLogoBitmap(this@MainActivity)?.let { setImageBitmap(it) }
@@ -215,7 +221,7 @@ class MainActivity : AppCompatActivity() {
         beat(920, 1.15f, 130); beat(1200, 1.11f, 120)
         splash.postDelayed({
             splash.animate().alpha(0f).setDuration(260).withEndAction {
-                root.removeView(splash); checkSub()
+                root.removeView(splash); checkSub(); UpdateChecker.check(this)
             }.start()
         }, 1580)
         side.refreshHistory()
@@ -296,42 +302,64 @@ class MainActivity : AppCompatActivity() {
         else { activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = btn; btn.text = "Стоп"; voice.speak(text) }
     }
 
-    private fun toggleMic() {
-        if (voice.isListening) {
+    private fun isWakeWord(low: String): Boolean {
+        return listOf("апекс", "апикс", "апенс", "апек", "apex").any { low.contains(it) }
+    }
+
+    private fun toggleMic(wakeWordMode: Boolean = false) {
+        if (!wakeWordMode && voice.isListening) {
             voice.stopListen(); micBtn.setColorFilter(Color.WHITE)
             micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start(); return
         }
-        micBtn.setColorFilter(Color.parseColor("#EF4444"))
+        micBtn.setColorFilter(if (wakeWordMode) Color.parseColor("#A1A1AA") else Color.parseColor("#EF4444"))
         voice.startListen(
-            onRms = { v -> val s = 1f + v.coerceIn(0f, 10f) / 35f; micBtn.scaleX = s; micBtn.scaleY = s },
+            onRms = { v -> if (!wakeWordMode) { val s = 1f + v.coerceIn(0f, 10f) / 35f; micBtn.scaleX = s; micBtn.scaleY = s } },
             onResult = { said ->
                 micBtn.setColorFilter(Color.WHITE); micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
                 val clean = said?.trim() ?: ""
-                if (clean.isNotEmpty()) send(clean)
+                if (wakeWordMode) {
+                    val low = clean.lowercase()
+                    if (isWakeWord(low)) {
+                        val after = low.replace(Regex(".*?(апекс|апикс|апенс|апек|apex)[,\\s]*"), "").trim()
+                        if (after.length > 1) send(after) else micBtn.postDelayed({ toggleMic(false) }, 300)
+                    } else if (continuousVoice) {
+                        micBtn.postDelayed({ if (continuousVoice && !voice.isListening) toggleMic(true) }, 1200)
+                    }
+                } else {
+                    if (clean.isNotEmpty()) send(clean)
+                    else if (continuousVoice) {
+                        micBtn.postDelayed({ if (continuousVoice && !voice.isListening) toggleMic(true) }, 1200)
+                    }
+                }
             }
         )
     }
 
     private fun send(voiceText: String? = null) {
         val txt = (voiceText ?: input.text.toString()).trim()
-        val img = pendingImgB64
-        if (txt.isEmpty() && img == null) return
+        val imgs = pendingImgs.toList()
+        if (txt.isEmpty() && imgs.isEmpty()) return
         val u = getSharedPreferences("apex_prefs", Context.MODE_PRIVATE).getString("tg_user", "") ?: ""
         if (u.isBlank()) { showSubGate(false); return }
         if (voiceText == null) input.setText("")
-        pendingImgB64 = null; photoChip.visibility = View.GONE
+        pendingImgs.clear(); photoChip.visibility = View.GONE
         if (hero.visibility == View.VISIBLE) {
             hero.animate().alpha(0f).setDuration(160).withEndAction { hero.visibility = View.GONE; scroll.visibility = View.VISIBLE }.start()
         }
-        ChatBubbles.addUser(this, chatBox, scroll, if (img != null) "[Изображение] $txt".trim() else txt)
-        msgs.add("user" to txt.ifBlank { "Опиши изображение" }); saveChat()
+        val tag = when {
+            imgs.size == 1 -> "[Изображение] $txt".trim()
+            imgs.size > 1 -> "[Фото: ${imgs.size}] $txt".trim()
+            else -> txt
+        }
+        ChatBubbles.addUser(this, chatBox, scroll, tag)
+        msgs.add("user" to txt.ifBlank { "Опиши изображения" }); saveChat()
         val think = ChatBubbles.addThinking(this, chatBox, scroll)
         val snap = msgs.toList()
         thread {
             val (ok, _) = TelegramGate.checkSubscription(u)
             if (!ok) { runOnUiThread { chatBox.removeView(think); showSubGate(true) }; return@thread }
-            val local = if (img == null) DeviceCommands.tryExecute(this, txt) else null
-            val reply = local ?: AiClient.ask(snap, img)
+            val local = if (imgs.isEmpty()) DeviceCommands.tryExecute(this, txt) else null
+            val reply = local ?: AiClient.ask(snap, imgs)
             runOnUiThread {
                 chatBox.removeView(think); msgs.add("assistant" to reply)
                 ChatBubbles.addBot(this, chatBox, scroll, reply) { btn -> handleSpeak(reply, btn) }
