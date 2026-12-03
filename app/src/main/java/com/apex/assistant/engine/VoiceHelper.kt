@@ -17,9 +17,7 @@ import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URL
 import java.util.Locale
-import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -57,40 +55,30 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
 
     fun stopSpeak() { speaking = false; tts?.stop() }
 
+    private fun copyAssetDir(assetPath: String, targetDir: File) {
+        val list = act.assets.list(assetPath) ?: return
+        if (list.isEmpty()) {
+            targetDir.parentFile?.mkdirs()
+            act.assets.open(assetPath).use { inp -> FileOutputStream(targetDir).use { out -> inp.copyTo(out) } }
+        } else {
+            targetDir.mkdirs()
+            for (child in list) {
+                copyAssetDir("$assetPath/$child", File(targetDir, child))
+            }
+        }
+    }
+
     private fun ensureModel(onReady: (Model?) -> Unit) {
         model?.let { onReady(it); return }
         if (loadingModel) return
         loadingModel = true
         thread {
             try {
-                val baseDir = File(act.filesDir, "vosk_ru")
+                val baseDir = File(act.filesDir, "vosk_ru_v1")
                 val readyFlag = File(baseDir, ".ok")
                 if (!readyFlag.exists()) {
-                    act.runOnUiThread {
-                        Toast.makeText(act, "Загрузка голосовой нейромодели (1 раз)...", Toast.LENGTH_LONG).show()
-                    }
                     baseDir.deleteRecursively()
-                    baseDir.mkdirs()
-                    val zipFile = File(act.cacheDir, "vosk_ru.zip")
-                    URL("https://alphacephei.com").openStream().use { inp ->
-                        FileOutputStream(zipFile).use { out -> inp.copyTo(out) }
-                    }
-                    ZipInputStream(zipFile.inputStream()).use { zis ->
-                        var entry = zis.nextEntry
-                        while (entry != null) {
-                            val rel = entry.name.substringAfter("/")
-                            if (rel.isNotEmpty()) {
-                                val outFile = File(baseDir, rel)
-                                if (entry.isDirectory) outFile.mkdirs()
-                                else {
-                                    outFile.parentFile?.mkdirs()
-                                    FileOutputStream(outFile).use { zis.copyTo(it) }
-                                }
-                            }
-                            entry = zis.nextEntry
-                        }
-                    }
-                    zipFile.delete()
+                    copyAssetDir("vosk_ru", baseDir)
                     readyFlag.writeText("1")
                 }
                 val loaded = Model(baseDir.absolutePath)
@@ -100,7 +88,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             } catch (_: Exception) {
                 loadingModel = false
                 act.runOnUiThread {
-                    Toast.makeText(act, "Не удалось загрузить голосовую модель. Проверьте интернет.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(act, "Ошибка инициализации голосовой модели", Toast.LENGTH_SHORT).show()
                     onReady(null)
                 }
             }
