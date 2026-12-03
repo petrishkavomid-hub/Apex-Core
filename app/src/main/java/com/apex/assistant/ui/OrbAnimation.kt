@@ -9,11 +9,44 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class ObsidianGridView(ctx: Context) : View(ctx) {
-    private val p = Paint().apply { color = Color.argb(14, 148, 163, 184); strokeWidth = 1f }
+    private var scan = 0f
+    private val linePaint = Paint().apply { color = Color.argb(16, 148, 163, 184); strokeWidth = 1f }
+    private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 6000; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
+            addUpdateListener { scan = it.animatedValue as Float; invalidate() }; start()
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
-        val step = 36f * resources.displayMetrics.density
-        var x = 0f; while (x < width) { canvas.drawLine(x, 0f, x, height.toFloat(), p); x += step }
-        var y = 0f; while (y < height) { canvas.drawLine(0f, y, width.toFloat(), y, p); y += step }
+        val step = 38f * resources.displayMetrics.density
+        var x = 0f; while (x < width) { canvas.drawLine(x, 0f, x, height.toFloat(), linePaint); x += step }
+        var y = 0f; while (y < height) { canvas.drawLine(0f, y, width.toFloat(), y, linePaint); y += step }
+
+        val beamLen = step * 2.4f
+        val cols = (width / step).toInt()
+        for (i in 1..cols step 3) {
+            val gx = i * step
+            val dir = if (i % 2 == 0) scan else (1f - scan)
+            val py = dir * (height + beamLen) - beamLen
+            pulsePaint.shader = LinearGradient(gx, py, gx, py + beamLen,
+                intArrayOf(Color.TRANSPARENT, Color.argb(115, 56, 189, 248), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            canvas.drawLine(gx, py, gx, py + beamLen, pulsePaint)
+            dotPaint.color = Color.argb(160, 56, 189, 248)
+            canvas.drawCircle(gx, py + beamLen / 2f, 2.5f, dotPaint)
+        }
+
+        val rows = (height / step).toInt()
+        for (j in 2..rows step 4) {
+            val gy = j * step
+            val px = scan * (width + beamLen) - beamLen
+            pulsePaint.shader = LinearGradient(px, gy, px + beamLen, gy,
+                intArrayOf(Color.TRANSPARENT, Color.argb(85, 248, 250, 252), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            canvas.drawLine(px, gy, px + beamLen, gy, pulsePaint)
+        }
     }
 }
 
