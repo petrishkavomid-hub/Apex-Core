@@ -3,32 +3,31 @@ package com.apex.assistant.engine
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import java.io.File
+import java.io.FileOutputStream
+import java.net.URL
 import java.util.Locale
+import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
 class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> Unit) {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var sr: SpeechRecognizer? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private var model: Model? = null
+    @Volatile private var loadingModel = false
     @Volatile private var monitoring = false
     @Volatile private var speaking = false
     var isListening = false
@@ -49,25 +48,8 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         })
     }
 
-    private fun muteBeepBriefly() {
-        try {
-            val am = act.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val prevSys = am.getStreamVolume(AudioManager.STREAM_SYSTEM)
-            val prevNotif = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
-            am.setStreamVolume(AudioManager.STREAM_SYSTEM, 0, 0)
-            am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
-            mainHandler.postDelayed({
-                try {
-                    am.setStreamVolume(AudioManager.STREAM_SYSTEM, prevSys, 0)
-                    am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, prevNotif, 0)
-                } catch (_: Exception) {}
-            }, 450)
-        } catch (_: Exception) {}
-    }
-
     fun speak(text: String) {
         if (!ttsReady) { speaking = false; onDoneSpeaking(); return }
-        stopSilentMonitor()
         speaking = true
         val clean = text.replace(Regex("[*#_`]"), "").trim()
         tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "apex_utterance")
@@ -75,88 +57,157 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
 
     fun stopSpeak() { speaking = false; tts?.stop() }
 
-    @SuppressLint("MissingPermission")
+    private fun ensureModel(onReady: (Model?) -> Unit) {
+        model?.let { onReady(it); return }
+        if (loadingModel) return
+        loadingModel = true
+        thread {
+            try {
+                val baseDir = File(act.filesDir, "vosk_ru")
+                val readyFlag = File(baseDir, ".ok")
+                if (!readyFlag.exists()) {
+                    act.runOnUiThread {
+                        Toast.makeText(act, "Загрузка голосовой нейромодели (1 раз)...", Toast.LENGTH_LONG).show()
+                    }
+                    baseDir.deleteRecursively()
+                    baseDir.mkdirs()
+                    val zipFile = File(act.cacheDir, "vosk_ru.zip")
+                    URL("https://alphacephei.com").openStream().use { inp ->
+                        FileOutputStream(zipFile).use { out -> inp.copyTo(out) }
+                    }
+                    ZipInputStream(zipFile.inputStream()).use { zis ->
+                        var entry = zis.nextEntry
+                        while (entry != null) {
+                            val rel = entry.name.substringAfter("/")
+                            if (rel.isNotEmpty()) {
+                                val outFile = File(baseDir, rel)
+                                if (entry.isDirectory) outFile.mkdirs()
+                                else {
+                                    outFile.parentFile?.mkdirs()
+                                    FileOutputStream(outFile).use { zis.copyTo(it) }
+                                }
+                            }
+                            entry = zis.nextEntry
+                        }
+                    }
+                    zipFile.delete()
+                    readyFlag.writeText("1")
+                }
+                val loaded = Model(baseDir.absolutePath)
+                model = loaded
+                loadingModel = false
+                act.runOnUiThread { onReady(loaded) }
+            } catch (_: Exception) {
+                loadingModel = false
+                act.runOnUiThread {
+                    Toast.makeText(act, "Не удалось загрузить голосовую модель. Проверьте интернет.", Toast.LENGTH_SHORT).show()
+                    onReady(null)
+                }
+            }
+        }
+    }
+        @SuppressLint("MissingPermission")
     fun startSilentMonitor(onVoiceDetected: () -> Unit) {
         if (monitoring || isListening || speaking) return
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        monitoring = true
-        thread {
-            Thread.sleep(900)
-            if (!monitoring || isListening || speaking) { monitoring = false; return@thread }
-            val rate = 8000
-            val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            if (minBuf <= 0) { monitoring = false; return@thread }
-            val rec = try {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
-            } catch (_: Exception) { monitoring = false; return@thread }
-            if (rec.state != AudioRecord.STATE_INITIALIZED) { monitoring = false; return@thread }
-            val buf = ShortArray(minBuf / 2)
-            var hits = 0
-            try {
-                rec.startRecording()
-                while (monitoring && !isListening && !speaking) {
-                    val read = rec.read(buf, 0, buf.size)
-                    if (read > 0) {
-                        var sum = 0L
-                        for (i in 0 until read) sum += abs(buf[i].toInt())
-                        val avg = sum / read
-                        if (avg > 950) hits++ else hits = 0
-                        if (hits >= 3) {
-                            monitoring = false
-                            act.runOnUiThread { onVoiceDetected() }
-                            break
+        ensureModel { m ->
+            if (m == null || monitoring || isListening || speaking) return@ensureModel
+            monitoring = true
+            thread {
+                val rate = 16000
+                val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
+                val rec = try {
+                    AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
+                } catch (_: Exception) { monitoring = false; return@thread }
+                if (rec.state != AudioRecord.STATE_INITIALIZED) { monitoring = false; return@thread }
+                val recognizer = Recognizer(m, rate.toFloat())
+                val buf = ShortArray(minBuf / 2)
+                val wakeWords = listOf("апекс", "апикс", "апенс", "апек", "apex")
+                try {
+                    rec.startRecording()
+                    while (monitoring && !isListening && !speaking) {
+                        val read = rec.read(buf, 0, buf.size)
+                        if (read > 0) {
+                            val isFinal = recognizer.acceptWaveForm(buf, read)
+                            val jsonStr = if (isFinal) recognizer.result else recognizer.partialResult
+                            val key = if (isFinal) "text" else "partial"
+                            val heard = JSONObject(jsonStr).optString(key, "").lowercase().trim()
+                            if (wakeWords.any { heard.contains(it) }) {
+                                monitoring = false
+                                act.runOnUiThread { onVoiceDetected() }
+                                break
+                            }
                         }
                     }
+                } catch (_: Exception) {}
+                finally {
+                    monitoring = false
+                    try { rec.stop(); rec.release(); recognizer.close() } catch (_: Exception) {}
                 }
-            } catch (_: Exception) {}
-            finally {
-                monitoring = false
-                try { rec.stop(); rec.release() } catch (_: Exception) {}
             }
         }
     }
 
     fun stopSilentMonitor() { monitoring = false }
 
+    @SuppressLint("MissingPermission")
     fun startListen(onRms: (Float) -> Unit, onResult: (String?) -> Unit) {
         stopSilentMonitor()
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
             onResult(null); return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(act)) {
-            onResult(null); return
-        }
         stopSpeak()
-        isListening = true
-        muteBeepBriefly()
-        try { sr?.destroy() } catch (_: Exception) {}
-        sr = SpeechRecognizer.createSpeechRecognizer(act).apply {
-            setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) { onRms(rmsdB) }
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(err: Int) { isListening = false; onResult(null) }
-                override fun onResults(res: Bundle?) {
+        ensureModel { m ->
+            if (m == null) { onResult(null); return@ensureModel }
+            isListening = true
+            thread {
+                val rate = 16000
+                val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
+                val rec = try {
+                    AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
+                } catch (_: Exception) { isListening = false; act.runOnUiThread { onResult(null) }; return@thread }
+                if (rec.state != AudioRecord.STATE_INITIALIZED) { isListening = false; act.runOnUiThread { onResult(null) }; return@thread }
+                val recognizer = Recognizer(m, rate.toFloat())
+                val buf = ShortArray(minBuf / 2)
+                var finalText = ""
+                var lastPartial = ""
+                var lastSpeechAt = System.currentTimeMillis()
+                try {
+                    rec.startRecording()
+                    while (isListening) {
+                        val read = rec.read(buf, 0, buf.size)
+                        if (read > 0) {
+                            var sum = 0L
+                            for (i in 0 until read) sum += abs(buf[i].toInt())
+                            val rms = ((sum / read) / 400f).coerceIn(0f, 10f)
+                            act.runOnUiThread { onRms(rms) }
+                            if (recognizer.acceptWaveForm(buf, read)) {
+                                val t = JSONObject(recognizer.result).optString("text", "").trim()
+                                if (t.isNotEmpty()) { finalText = "$finalText $t".trim(); lastSpeechAt = System.currentTimeMillis() }
+                            } else {
+                                val p = JSONObject(recognizer.partialResult).optString("partial", "").trim()
+                                if (p.isNotEmpty() && p != lastPartial) { lastPartial = p; lastSpeechAt = System.currentTimeMillis() }
+                            }
+                            val idle = System.currentTimeMillis() - lastSpeechAt
+                            if ((finalText.isNotEmpty() || lastPartial.isNotEmpty()) && idle > 1600) break
+                            if (finalText.isEmpty() && lastPartial.isEmpty() && idle > 7000) break
+                        }
+                    }
+                    val tail = JSONObject(recognizer.finalResult).optString("text", "").trim()
+                    val result = "$finalText $tail".trim().ifEmpty { lastPartial }
                     isListening = false
-                    onResult(res?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
+                    act.runOnUiThread { onResult(result.ifBlank { null }) }
+                } catch (_: Exception) {
+                    isListening = false
+                    act.runOnUiThread { onResult(null) }
+                } finally {
+                    try { rec.stop(); rec.release(); recognizer.close() } catch (_: Exception) {}
                 }
-                override fun onPartialResults(p: Bundle?) {}
-                override fun onEvent(t: Int, p: Bundle?) {}
-            })
+            }
         }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
-        }
-        try { sr?.startListening(intent) } catch (_: Exception) { isListening = false; onResult(null) }
     }
 
-    fun stopListen() { stopSilentMonitor(); isListening = false; try { sr?.cancel() } catch (_: Exception) {} }
-    fun destroy() { stopSilentMonitor(); try { sr?.destroy(); tts?.shutdown() } catch (_: Exception) {} }
+    fun stopListen() { stopSilentMonitor(); isListening = false }
+    fun destroy() { stopSilentMonitor(); isListening = false; try { model?.close(); tts?.shutdown() } catch (_: Exception) {} }
 }
