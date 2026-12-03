@@ -77,7 +77,7 @@ class MainActivity : AppCompatActivity() {
         voice = VoiceHelper(this) {
             runOnUiThread {
                 activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = null
-                if (continuousVoice && !voice.isListening) toggleMic()
+                if (continuousVoice && !voice.isListening) toggleMic(false)
             }
         }
 
@@ -158,7 +158,7 @@ class MainActivity : AppCompatActivity() {
             setImageResource(android.R.drawable.ic_btn_speak_now); setColorFilter(Theme.ACCENT)
             setPadding(dp(8), dp(8), dp(8), dp(8)); background = Theme.glassBox(99f, this@MainActivity)
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(6) }
-            applySpring(); setOnClickListener { toggleMic() }
+            applySpring(); setOnClickListener { toggleMic(false) }
         }
         val sendBtn = TextView(this).apply {
             text = "↑"; setTextColor(Color.WHITE); textSize = 18f; setTypeface(null, Typeface.BOLD)
@@ -175,7 +175,7 @@ class MainActivity : AppCompatActivity() {
             onVoiceMode = { on ->
                 continuousVoice = on; prefs.edit().putBoolean("continuous_voice", on).apply()
                 Toast.makeText(this, if (on) "Голосовой режим включён" else "Голосовой режим выключен", Toast.LENGTH_SHORT).show()
-                if (on && !voice.isListening) toggleMic() else if (!on) { voice.stopListen(); voice.stopSpeak() }
+                if (on && !voice.isListening) toggleMic(false) else if (!on) { voice.stopListen(); voice.stopSpeak() }
             },
             onAutoSpeakChanged = { autoSpeak = it },
             onClose = { drawer.closeDrawers() }
@@ -207,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE); textSize = 18f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
         })
         box.addView(TextView(this).apply {
-            text = "Для использования ассистента подпишитесь на Telegram-канал  и подтвердите доступ."
+            text = "Для использования ассистента подпишитесь на наш Telegram-канал и подтвердите доступ."
             setTextColor(Theme.TEXT_SUB); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(16))
         })
         val subBtn = TextView(this).apply {
@@ -253,17 +253,27 @@ class MainActivity : AppCompatActivity() {
         else { activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = btn; btn.text = "Стоп"; voice.speak(text) }
     }
 
-    private fun toggleMic() {
-        if (voice.isListening) {
+    private fun toggleMic(wakeWordMode: Boolean = false) {
+        if (!wakeWordMode && voice.isListening) {
             voice.stopListen(); micBtn.setColorFilter(Theme.ACCENT)
             micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start(); return
         }
-        micBtn.setColorFilter(Color.parseColor("#EF4444"))
+        micBtn.setColorFilter(if (wakeWordMode) Color.parseColor("#38BDF8") else Color.parseColor("#EF4444"))
         voice.startListen(
-            onRms = { v -> val s = 1f + v.coerceIn(0f, 10f) / 35f; micBtn.scaleX = s; micBtn.scaleY = s },
+            onRms = { v -> if (!wakeWordMode) { val s = 1f + v.coerceIn(0f, 10f) / 35f; micBtn.scaleX = s; micBtn.scaleY = s } },
             onResult = { said ->
                 micBtn.setColorFilter(Theme.ACCENT); micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
-                if (!said.isNullOrBlank()) send(said)
+                val clean = said?.trim() ?: ""
+                if (wakeWordMode) {
+                    val low = clean.lowercase()
+                    if (low.contains("апекс") || low.contains("apex")) {
+                        val after = low.substringAfter("апекс").substringAfter("apex").trim()
+                        if (after.length > 1) send(after) else toggleMic(false)
+                    } else if (continuousVoice) toggleMic(true)
+                } else {
+                    if (clean.isNotEmpty()) send(clean)
+                    else if (continuousVoice) toggleMic(true)
+                }
             }
         )
     }
