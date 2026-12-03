@@ -26,8 +26,8 @@ jobs:
           printf '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="%s">\n    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />\n    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />\n    <application android:allowBackup="true" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="Apex AI" android:theme="@style/Theme.AppCompat.NoActionBar">\n        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n                <category android:name="android.intent.category.LAUNCHER" />\n            </intent-filter>\n        </activity>\n    </application>\n</manifest>\n' "$NS" > app/src/main/AndroidManifest.xml
           mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-xxxhdpi
           cp fbe20f* app/src/main/res/drawable/apex_center_logo.jpg
-          cp fbe20f* app/src/main/res/mipmap-xxxhdpi/ic_launcher.jpg
-          cp fbe20f* app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.jpg
+          pip install -q pillow
+          python3 -c 'from PIL import Image, ImageOps; im=ImageOps.invert(Image.open("app/src/main/res/drawable/apex_center_logo.jpg").convert("RGB")).resize((512,512)); im.save("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"); im.save("app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png")'
       - run: gradle assembleDebug --no-daemon
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
