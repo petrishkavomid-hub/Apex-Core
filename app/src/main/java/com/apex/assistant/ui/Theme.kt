@@ -31,22 +31,13 @@ object Theme {
         val w = raw.width; val h = raw.height
         val px = IntArray(w * h)
         raw.getPixels(px, 0, w, 0, 0, w, h)
-        var minX = w; var minY = h; var maxX = 0; var maxY = 0
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                val idx = y * w + x
-                val c = px[idx]
-                val lum = (Color.red(c) + Color.green(c) + Color.blue(c)) / 3
-                val alpha = (255 - lum).coerceIn(0, 255)
-                if (alpha >= 30) {
-                    px[idx] = Color.argb(alpha, 255, 255, 255)
-                    if (x < minX) minX = x; if (x > maxX) maxX = x
-                    if (y < minY) minY = y; if (y > maxY) maxY = y
-                } else px[idx] = Color.TRANSPARENT
-            }
+        for (i in px.indices) {
+            val c = px[i]
+            val lum = (Color.red(c) + Color.green(c) + Color.blue(c)) / 3
+            val alpha = (255 - lum).coerceIn(0, 255)
+            px[i] = Color.argb(if (alpha < 25) 0 else alpha, 255, 255, 255)
         }
-        val clean = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, w, 0, 0, w, h) }
-        return if (maxX > minX && maxY > minY) Bitmap.createBitmap(clean, minX, minY, maxX - minX + 1, maxY - minY + 1) else clean
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, w, 0, 0, w, h) }
     }
 
     fun makeCircle(src: Bitmap): Bitmap {
