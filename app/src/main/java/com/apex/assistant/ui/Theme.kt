@@ -9,15 +9,15 @@ import android.view.animation.DecelerateInterpolator
 import com.apex.assistant.R
 
 object Theme {
-    val BG_MAIN = Color.parseColor("#07090E")
-    val BG_PANEL = Color.parseColor("#0C1018")
-    val BG_GLASS = Color.parseColor("#111724")
-    val BORDER_GLASS = Color.parseColor("#1E293B")
-    val ACCENT = Color.parseColor("#38BDF8")
-    val ACCENT_DARK = Color.parseColor("#1D4ED8")
+    val BG_MAIN = Color.parseColor("#000000")
+    val BG_PANEL = Color.parseColor("#08080A")
+    val BG_GLASS = Color.parseColor("#0F0F13")
+    val BORDER_GLASS = Color.parseColor("#22222A")
+    val ACCENT = Color.parseColor("#FFFFFF")
+    val ACCENT_DARK = Color.parseColor("#1C1C22")
     val TEXT_MAIN = Color.parseColor("#F8FAFC")
-    val TEXT_MUTED = Color.parseColor("#64748B")
-    val TEXT_SUB = Color.parseColor("#CBD5E1")
+    val TEXT_MUTED = Color.parseColor("#71717A")
+    val TEXT_SUB = Color.parseColor("#D4D4D8")
 
     fun glassBox(radiusDp: Float, ctx: Context, fill: Int = BG_GLASS, stroke: Int = BORDER_GLASS): GradientDrawable {
         val d = ctx.resources.displayMetrics.density
