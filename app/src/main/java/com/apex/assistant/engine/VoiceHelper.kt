@@ -25,6 +25,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     private var ttsReady = false
     private var sr: SpeechRecognizer? = null
     @Volatile private var monitoring = false
+    @Volatile private var speaking = false
     var isListening = false
         private set
 
@@ -37,45 +38,49 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             }
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { onDoneSpeaking() }
-            override fun onError(id: String?) { onDoneSpeaking() }
+            override fun onStart(id: String?) { speaking = true }
+            override fun onDone(id: String?) { speaking = false; onDoneSpeaking() }
+            override fun onError(id: String?) { speaking = false; onDoneSpeaking() }
         })
     }
 
     fun speak(text: String) {
-        if (!ttsReady) { onDoneSpeaking(); return }
+        if (!ttsReady) { speaking = false; onDoneSpeaking(); return }
+        stopSilentMonitor()
+        speaking = true
         val clean = text.replace(Regex("[*#_`]"), "").trim()
         tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "apex_utterance")
     }
 
-    fun stopSpeak() { tts?.stop() }
+    fun stopSpeak() { speaking = false; tts?.stop() }
 
     @SuppressLint("MissingPermission")
     fun startSilentMonitor(onVoiceDetected: () -> Unit) {
-        if (monitoring || isListening) return
+        if (monitoring || isListening || speaking) return
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         monitoring = true
         thread {
+            Thread.sleep(700)
+            if (!monitoring || isListening || speaking) { monitoring = false; return@thread }
             val rate = 8000
             val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (minBuf <= 0) { monitoring = false; return@thread }
             val rec = try {
-                AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
             } catch (_: Exception) { monitoring = false; return@thread }
             if (rec.state != AudioRecord.STATE_INITIALIZED) { monitoring = false; return@thread }
             val buf = ShortArray(minBuf / 2)
             var hits = 0
             try {
                 rec.startRecording()
-                while (monitoring && !isListening) {
+                while (monitoring && !isListening && !speaking) {
                     val read = rec.read(buf, 0, buf.size)
                     if (read > 0) {
                         var sum = 0L
                         for (i in 0 until read) sum += abs(buf[i].toInt())
                         val avg = sum / read
-                        if (avg > 1400) hits++ else hits = 0
-                        if (hits >= 3) {
+                        if (avg > 650) hits++ else hits = 0
+                        if (hits >= 2) {
                             monitoring = false
                             act.runOnUiThread { onVoiceDetected() }
                             break
