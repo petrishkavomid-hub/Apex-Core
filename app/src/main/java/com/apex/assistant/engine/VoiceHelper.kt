@@ -60,7 +60,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         monitoring = true
         thread {
-            Thread.sleep(700)
+            Thread.sleep(1100)
             if (!monitoring || isListening || speaking) { monitoring = false; return@thread }
             val rate = 8000
             val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -79,8 +79,8 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                         var sum = 0L
                         for (i in 0 until read) sum += abs(buf[i].toInt())
                         val avg = sum / read
-                        if (avg > 650) hits++ else hits = 0
-                        if (hits >= 2) {
+                        if (avg > 1150) hits++ else hits = 0
+                        if (hits >= 3) {
                             monitoring = false
                             act.runOnUiThread { onVoiceDetected() }
                             break
@@ -128,8 +128,8 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4500L)
         }
         try { sr?.startListening(intent) } catch (_: Exception) { isListening = false; onResult(null) }
     }
