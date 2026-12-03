@@ -331,6 +331,8 @@ class MainActivity : AppCompatActivity() {
                         val after = low.replace(Regex(".*?(апекс|апикс|апенс|апек|apex)[,\\s]*"), "").trim()
                         if (after.length > 1) send(after)
                         else { voice.speak("Слушаю"); micBtn.postDelayed({ toggleMic(false) }, 900) }
+                    } else if (continuousVoice) {
+                        micBtn.postDelayed({ if (continuousVoice && !voice.isListening) toggleMic(true) }, 1400)
                     }
                 } else {
                     val afterWake = if (isWakeWord(low)) low.replace(Regex(".*?(апекс|апикс|апенс|апек|apex)[,\\s]*"), "").trim() else clean
