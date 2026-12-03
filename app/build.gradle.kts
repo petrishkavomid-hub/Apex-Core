@@ -57,4 +57,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.drawerlayout:drawerlayout:1.2.0")
     implementation("com.alphacephei:vosk-android:0.3.47")
+    implementation("com.k2fsa.sherpa.onnx:sherpa-onnx:1.10.30")
 }
