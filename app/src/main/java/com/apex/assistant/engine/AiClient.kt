@@ -1,5 +1,6 @@
 package com.apex.assistant.engine
 
+import android.util.Base64
 import com.apex.assistant.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object AiClient {
-    private const val GROQ_URL = "https://api." + "://groq.com"
+    private fun groqUrl() = String(Base64.decode("aHR0cHM6Ly9hcGkuZ3JvcS5jb20vb3BlbmFpL3YxL2NoYXQvY29tcGxldGlvbnM=", Base64.DEFAULT))
 
     fun ask(history: List<Pair<String, String>>, imageBase64: String?): String {
         val key = BuildConfig.GROQ_KEY
@@ -16,7 +17,7 @@ object AiClient {
         return try {
             val msgs = JSONArray()
             if (imageBase64 == null) {
-                msgs.put(JSONObject().put("role", "system").put("content", "Ты Apex AI — быстрый, умный и строгий ассистент, созданный Derek Stealth. Отвечай по-русски, чётко, по делу и без смайликов."))
+                msgs.put(JSONObject().put("role", "system").put("content", "Ты Apex AI — быстрый, умный и лаконичный ассистент, созданный Derek Stealth. Отвечай по-русски, чётко, по делу и без смайликов."))
                 history.takeLast(8).forEach { (role, text) ->
                     msgs.put(JSONObject().put("role", role).put("content", text))
                 }
@@ -29,7 +30,7 @@ object AiClient {
             }
             val mdl = if (imageBase64 != null) "meta-llama/llama-4-scout-17b-16e-instruct" else "llama-3.3-70b-versatile"
             val payload = JSONObject().put("model", mdl).put("messages", msgs)
-            val c = URL(GROQ_URL).openConnection() as HttpURLConnection
+            val c = URL(groqUrl()).openConnection() as HttpURLConnection
             c.requestMethod = "POST"
             c.setRequestProperty("Authorization", "Bearer $key")
             c.setRequestProperty("Content-Type", "application/json")
