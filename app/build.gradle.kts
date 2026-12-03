@@ -11,12 +11,16 @@ android {
         applicationId = "com.apex.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "5.0"
+        val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = runNum
+        versionName = "5.0.$runNum"
         val tgTok = System.getenv("TG_BOT_TOKEN") ?: ""
         val groqKey = System.getenv("GROQ_KEY") ?: ""
+        val pollKey = System.getenv("POLL_KEY") ?: ""
+        buildConfigField("int", "BUILD_NUM", "$runNum")
         buildConfigField("String", "TG_BOT_TOKEN", "\"$tgTok\"")
         buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
+        buildConfigField("String", "POLL_KEY", "\"$pollKey\"")
     }
 
     buildFeatures {
