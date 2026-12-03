@@ -30,9 +30,9 @@ object TelegramGate {
         } catch (_: Exception) { true to "Офлайн-проверка" }
     }
 
-    fun sendRating(stars: Int, comment: String, device: String): Boolean {
+    fun sendRating(stars: Int, comment: String, device: String): Pair<Boolean, String> {
         val tok = BuildConfig.TG_BOT_TOKEN
-        if (tok.isBlank()) return false
+        if (tok.isBlank()) return false to "Пустой TG_BOT_TOKEN в Secrets"
         return try {
             val text = "ОЦЕНКА APEX AI 5.0\nОценка: $stars / 5\nУстройство: $device\nОтзыв: ${comment.ifBlank { "Без текста" }}"
             val body = JSONObject().put("chat_id", ADMIN_ID).put("text", text)
@@ -40,7 +40,10 @@ object TelegramGate {
             c.requestMethod = "POST"; c.setRequestProperty("Content-Type", "application/json")
             c.connectTimeout = 8000; c.doOutput = true
             OutputStreamWriter(c.outputStream).use { it.write(body.toString()) }
-            c.responseCode in 200..299
-        } catch (_: Exception) { false }
+            val code = c.responseCode
+            val raw = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code in 200..299) true to "Оценка отправлена"
+            else false to (JSONObject(raw).optString("description").ifBlank { "Код $code" })
+        } catch (e: Exception) { false to (e.localizedMessage ?: "Ошибка сети") }
     }
 }
