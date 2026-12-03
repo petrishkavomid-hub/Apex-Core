@@ -35,11 +35,17 @@ class SideDrawer(
 
         val profile = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14)); background = Theme.glassBox(16f, act)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = Theme.glassBox(18f, act, Theme.BG_GLASS, Color.parseColor("#2B3B55"))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
+        }
+        val ring = FrameLayout(act).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
+            background = Theme.glassBox(99f, act, Theme.BG_MAIN, Theme.ACCENT)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
         }
         avatarIv = ImageView(act).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)); scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(-1, -1); scaleType = ImageView.ScaleType.CENTER_CROP
             val b64 = prefs.getString("avatar_b64", null)
             val bmp = if (!b64.isNullOrBlank()) {
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
@@ -48,6 +54,7 @@ class SideDrawer(
             if (bmp != null) setImageBitmap(Theme.makeCircle(bmp))
             setOnClickListener { onPickAvatar() }
         }
+        ring.addView(avatarIv)
         val nameCol = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -57,69 +64,74 @@ class SideDrawer(
             text = prefs.getString("user_name", "Пользователь"); setTextColor(Color.WHITE); textSize = 17f; setTypeface(null, Typeface.BOLD)
         }
         nameCol.addView(nameTv)
-        nameCol.addView(TextView(act).apply { text = "Нажмите для смены ника"; setTextColor(Theme.TEXT_MUTED); textSize = 12f })
-        profile.addView(avatarIv); profile.addView(nameCol)
+        nameCol.addView(TextView(act).apply { text = "APEX CORE ID  •  ИЗМЕНИТЬ"; setTextColor(Theme.ACCENT); textSize = 10f; letterSpacing = 0.08f })
+        profile.addView(ring); profile.addView(nameCol)
 
-        val newBtn = TextView(act).apply {
-            text = "+   Новый диалог"; setTextColor(Color.WHITE); textSize = 16f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(16), dp(14), dp(16), dp(14)); background = Theme.glassBox(14f, act, Theme.ACCENT_DARK, Theme.ACCENT)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
-            applySpring(); setOnClickListener { onNewChat(); onClose() }
+        fun hudItem(tag: String, label: String, badge: String? = null, accent: Int = Theme.ACCENT, click: () -> Unit): LinearLayout {
+            val row = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                background = Theme.glassBox(14f, act)
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) }
+                applySpring(); setOnClickListener { click() }
+            }
+            val bar = View(act).apply {
+                setBackgroundColor(accent)
+                layoutParams = LinearLayout.LayoutParams(dp(3), dp(22)).apply { rightMargin = dp(12) }
+            }
+            val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+            col.addView(TextView(act).apply { text = tag; setTextColor(Theme.TEXT_MUTED); textSize = 9f; letterSpacing = 0.12f })
+            col.addView(TextView(act).apply { text = label; setTextColor(Theme.TEXT_MAIN); textSize = 14f; setTypeface(null, Typeface.BOLD) })
+            row.addView(bar); row.addView(col)
+            if (badge != null) {
+                row.addView(TextView(act).apply {
+                    text = badge; setTextColor(accent); textSize = 10f; setTypeface(null, Typeface.BOLD)
+                    setPadding(dp(8), dp(4), dp(8), dp(4)); background = Theme.glassBox(8f, act, Theme.BG_MAIN, accent)
+                })
+            }
+            return row
         }
 
+        val newBtn = hudItem("SESSION", "Новый диалог", "NEW", Theme.ACCENT) { onNewChat(); onClose() }
+
         val histScroll = ScrollView(act).apply {
-            visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(-1, dp(160)).apply { bottomMargin = dp(10) }
+            visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(-1, dp(160)).apply { bottomMargin = dp(9) }
         }
         histList = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         histScroll.addView(histList)
 
-        val histToggle = TextView(act).apply {
-            text = "История диалогов   ▾"; setTextColor(Theme.TEXT_SUB); textSize = 15f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(16), dp(14), dp(16), dp(14)); background = Theme.glassBox(14f, act)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
-            setOnClickListener {
-                expanded = !expanded
-                text = if (expanded) "История диалогов   ▴" else "История диалогов   ▾"
-                if (expanded) {
-                    histScroll.alpha = 0f; histScroll.visibility = View.VISIBLE; histScroll.animate().alpha(1f).setDuration(200).start()
-                } else {
-                    histScroll.animate().alpha(0f).setDuration(150).withEndAction { histScroll.visibility = View.GONE }.start()
-                }
+        val histToggle = hudItem("ARCHIVE", "История диалогов", "▾", Theme.TEXT_SUB) {
+            expanded = !expanded
+            if (expanded) {
+                histScroll.alpha = 0f; histScroll.visibility = View.VISIBLE; histScroll.animate().alpha(1f).setDuration(200).start()
+            } else {
+                histScroll.animate().alpha(0f).setDuration(150).withEndAction { histScroll.visibility = View.GONE }.start()
             }
         }
 
-        fun cardItem(label: String, color: Int = Theme.TEXT_MAIN, click: () -> Unit) = TextView(act).apply {
-            text = label; setTextColor(color); textSize = 15f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(16), dp(14), dp(16), dp(14)); background = Theme.glassBox(14f, act)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
-            applySpring(); setOnClickListener { click() }
-        }
-
-        val voiceOn = cardItem("Включить голосовой режим", Theme.ACCENT) { onVoiceMode(true); onClose() }
-        val voiceOff = cardItem("Выключить голосовой режим", Color.parseColor("#F87171")) { onVoiceMode(false) }
+        val voiceOn = hudItem("VOICE ENGINE", "Включить голосовой режим", "ON", Theme.ACCENT) { onVoiceMode(true); onClose() }
+        val voiceOff = hudItem("VOICE ENGINE", "Выключить голосовой режим", "OFF", Color.parseColor("#F87171")) { onVoiceMode(false) }
 
         var autoSpk = prefs.getBoolean("auto_speak", false)
-        val speakBtn = TextView(act).apply {
-            text = if (autoSpk) "Автоозвучка ответов: ВКЛ" else "Автоозвучка ответов: ВЫКЛ"
-            setTextColor(if (autoSpk) Theme.ACCENT else Theme.TEXT_MAIN); textSize = 15f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(16), dp(14), dp(16), dp(14)); background = Theme.glassBox(14f, act)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
-            setOnClickListener {
-                autoSpk = !autoSpk; prefs.edit().putBoolean("auto_speak", autoSpk).apply()
-                text = if (autoSpk) "Автоозвучка ответов: ВКЛ" else "Автоозвучка ответов: ВЫКЛ"
-                setTextColor(if (autoSpk) Theme.ACCENT else Theme.TEXT_MAIN); onAutoSpeakChanged(autoSpk)
-            }
+        lateinit var speakBadge: TextView
+        val speakBtn = hudItem("SYNTHESIS", "Автоозвучка ответов", if (autoSpk) "ВКЛ" else "ВЫКЛ", if (autoSpk) Theme.ACCENT else Theme.TEXT_MUTED) {
+            autoSpk = !autoSpk; prefs.edit().putBoolean("auto_speak", autoSpk).apply()
+            speakBadge.text = if (autoSpk) "ВКЛ" else "ВЫКЛ"
+            speakBadge.setTextColor(if (autoSpk) Theme.ACCENT else Theme.TEXT_MUTED)
+            onAutoSpeakChanged(autoSpk)
         }
+        speakBadge = speakBtn.getChildAt(2) as TextView
 
-        val notesBtn = cardItem("Быстрые заметки") { onClose(); Dialogs.showNotes(act) }
-        val div = View(act).apply { setBackgroundColor(Theme.BORDER_GLASS); layoutParams = LinearLayout.LayoutParams(-1, 1).apply { setMargins(0, dp(4), 0, dp(12)) } }
-        val rateBtn = cardItem("Оценить Apex AI", Theme.ACCENT) { onClose(); Dialogs.showRating(act) }
-        val permBtn = cardItem("Разрешения") { onClose(); Dialogs.showPermissions(act) }
-        val aboutBtn = cardItem("О приложении") { onClose(); Dialogs.showAbout(act) }
+        val notesBtn = hudItem("MEMORY", "Быстрые заметки", null, Theme.TEXT_SUB) { onClose(); Dialogs.showNotes(act) }
+        val rateBtn = hudItem("FEEDBACK", "Оценить Apex AI", "★", Theme.ACCENT) { onClose(); Dialogs.showRating(act) }
+        val permBtn = hudItem("SECURITY", "Разрешения устройства", null, Theme.TEXT_SUB) { onClose(); Dialogs.showPermissions(act) }
+        val aboutBtn = hudItem("SYSTEM", "О приложении", "5.0", Theme.TEXT_SUB) { onClose(); Dialogs.showAbout(act) }
 
-        nav.addView(profile); nav.addView(newBtn); nav.addView(histToggle); nav.addView(histScroll)
-        nav.addView(voiceOn); nav.addView(voiceOff); nav.addView(speakBtn); nav.addView(notesBtn)
-        nav.addView(div); nav.addView(rateBtn); nav.addView(permBtn); nav.addView(aboutBtn)
+        listOf(profile, newBtn, histToggle, histScroll, voiceOn, voiceOff, speakBtn, notesBtn, rateBtn, permBtn, aboutBtn).forEachIndexed { i, v ->
+            nav.addView(v)
+            v.alpha = 0f; v.translationX = -dp(16).toFloat()
+            v.animate().alpha(1f).translationX(0f).setStartDelay((i * 35).toLong()).setDuration(240).start()
+        }
         rootScroll.addView(nav)
         return rootScroll
     }
@@ -144,7 +156,7 @@ class SideDrawer(
         all.keys().forEach { id ->
             val obj = all.optJSONObject(id) ?: return@forEach
             val tv = TextView(act).apply {
-                text = "—  " + obj.optString("title", "Диалог"); setTextColor(Theme.TEXT_SUB); textSize = 14f
+                text = "›  " + obj.optString("title", "Диалог"); setTextColor(Theme.TEXT_SUB); textSize = 14f
                 maxLines = 1; setPadding(dp(14), dp(10), dp(14), dp(10))
                 setOnClickListener {
                     val arr = obj.optJSONArray("msgs") ?: JSONArray()
