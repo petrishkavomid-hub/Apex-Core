@@ -259,7 +259,7 @@ class MainActivity : AppCompatActivity() {
             micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start(); return
         }
         micBtn.setColorFilter(if (wakeWordMode) Color.parseColor("#38BDF8") else Color.parseColor("#EF4444"))
-        voice.startListen(
+        voice.startListen(silent = wakeWordMode,
             onRms = { v -> if (!wakeWordMode) { val s = 1f + v.coerceIn(0f, 10f) / 35f; micBtn.scaleX = s; micBtn.scaleY = s } },
             onResult = { said ->
                 micBtn.setColorFilter(Theme.ACCENT); micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
