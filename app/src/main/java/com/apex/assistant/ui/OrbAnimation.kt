@@ -69,7 +69,7 @@ class LiquidOrbView(ctx: Context) : View(ctx) {
             canvas.translate(cx, cy + floatY)
             val sc = 1f + breath * 0.025f
             canvas.scale(sc, sc)
-            val half = width * 0.25f
+            val half = width * 0.17f
             canvas.drawBitmap(bmp, null, RectF(-half, -half, half, half), bmpPaint)
             canvas.restore()
         }
