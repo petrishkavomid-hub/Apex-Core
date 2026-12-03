@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.2.1'
-      - name: Prepare Logo, Vosk Model and Keystore
+      - name: Prepare Logo, Neural Voice, Vosk and Keystore
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -32,6 +32,9 @@ jobs:
           pip install -q pillow vosk
           python3 -c 'from PIL import Image, ImageOps; im=ImageOps.invert(Image.open("app/src/main/res/drawable/apex_center_logo.jpg").convert("L")).point(lambda p: 255 if p>45 else 0); bg=Image.new("RGBA",(512,512),(0,0,0,255)); fg=Image.new("RGBA",(512,512),(0,0,0,0)); fg.paste((255,255,255,255),mask=im); bg.alpha_composite(fg); bg.save("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"); bg.save("app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png"); fg_ad=Image.new("RGBA",(432,432),(0,0,0,0)); fg_ad.paste((255,255,255,255),mask=im.resize((270,270)),box=(81,81)); fg_ad.save("app/src/main/res/drawable/ic_launcher_fg.png")'
           python3 -c 'import os, shutil; from vosk import Model; m = Model(model_name="vosk-model-small-ru-0.22"); src = os.path.join(os.path.expanduser("~"), ".cache", "vosk", "vosk-model-small-ru-0.22"); shutil.copytree(src, "app/src/main/assets/vosk_ru")'
+          curl -fsSL "https://github.com" -o /tmp/tts.tar.bz2
+          tar -xjf /tmp/tts.tar.bz2 -C /tmp
+          mv /tmp/vits-piper-ru_RU-irina-medium app/src/main/assets/neural_tts
           printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="%s">\n    <background android:drawable="@android:color/black"/>\n    <foreground android:drawable="@drawable/ic_launcher_fg"/>\n</adaptive-icon>\n' "$NS" > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
           if ! gh release download keystore-v1 -p "apex_sign.jks" -D app 2>/dev/null; then
