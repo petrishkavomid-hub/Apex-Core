@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.*
 import android.view.View
 import android.view.animation.LinearInterpolator
+import android.widget.FrameLayout
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -106,5 +107,30 @@ class LiquidOrbView(ctx: Context) : View(ctx) {
             canvas.drawBitmap(bmp, null, RectF(-half, -half, half, half), bmpPaint)
             canvas.restore()
         }
+    }
+}
+
+class LiquidCapsuleLayout(ctx: Context) : FrameLayout(ctx) {
+    private var angle = 0f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        setWillNotDraw(false)
+        val pad = (1.5f * resources.displayMetrics.density).toInt()
+        setPadding(pad, pad, pad, pad)
+        ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 6000; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
+            addUpdateListener { angle = it.animatedValue as Float; invalidate() }; start()
+        }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val rad = 26f * resources.displayMetrics.density
+        val m = Matrix().apply { postRotate(angle, width / 2f, height / 2f) }
+        p.shader = SweepGradient(width / 2f, height / 2f,
+            intArrayOf(Theme.BORDER_GLASS, Theme.ACCENT, Color.WHITE, Theme.ACCENT_DARK, Theme.BORDER_GLASS),
+            null).apply { setLocalMatrix(m) }
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), rad, rad, p)
+        super.dispatchDraw(canvas)
     }
 }
