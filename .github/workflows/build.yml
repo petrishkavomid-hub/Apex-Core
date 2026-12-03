@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.2.1'
-      - name: Prepare Logo
+      - name: Prepare Logo and Signing
         run: |
           NS=$(echo "aHR0cDovL3NjaGVtYXMuYW5kcm9pZC5jb20vYXBrL3Jlcy9hbmRyb2lk" | base64 -d)
           mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-xxxhdpi app/src/main/res/mipmap-anydpi-v26 app/src/main/res/xml
@@ -31,11 +31,13 @@ jobs:
           python3 -c 'from PIL import Image, ImageOps; im=ImageOps.invert(Image.open("app/src/main/res/drawable/apex_center_logo.jpg").convert("L")).point(lambda p: 255 if p>45 else 0); bg=Image.new("RGBA",(512,512),(0,0,0,255)); fg=Image.new("RGBA",(512,512),(0,0,0,0)); fg.paste((255,255,255,255),mask=im); bg.alpha_composite(fg); bg.save("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"); bg.save("app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png"); fg_ad=Image.new("RGBA",(432,432),(0,0,0,0)); fg_ad.paste((255,255,255,255),mask=im.resize((270,270)),box=(81,81)); fg_ad.save("app/src/main/res/drawable/ic_launcher_fg.png")'
           printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="%s">\n    <background android:drawable="@android:color/black"/>\n    <foreground android:drawable="@drawable/ic_launcher_fg"/>\n</adaptive-icon>\n' "$NS" > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          mkdir -p ~/.android
+          keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -startdate "2024/01/01 00:00:00" -dname "CN=ApexCore,O=DerekStealth,C=RU" -noprompt
       - run: gradle assembleDebug --no-daemon
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
-          POLL_KEY: ${{ secrets.POLL_KEY }}
+          VISION_KEY: ${{ secrets.VISION_KEY }}
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v5.0.${{ github.run_number }}
