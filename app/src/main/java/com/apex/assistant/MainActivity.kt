@@ -84,7 +84,9 @@ class MainActivity : AppCompatActivity() {
         voice = VoiceHelper(this) {
             runOnUiThread {
                 activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = null
-                if (continuousVoice && !voice.isListening) toggleMic(false)
+                if (continuousVoice && !voice.isListening) {
+                    micBtn.postDelayed({ if (continuousVoice && !voice.isListening) toggleMic() }, 700)
+                }
             }
         }
 
@@ -165,7 +167,7 @@ class MainActivity : AppCompatActivity() {
             setImageResource(android.R.drawable.ic_btn_speak_now); setColorFilter(Color.WHITE)
             setPadding(dp(8), dp(8), dp(8), dp(8)); background = Theme.glassBox(99f, this@MainActivity)
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(6) }
-            applySpring(); setOnClickListener { toggleMic(false) }
+            applySpring(); setOnClickListener { toggleMic() }
         }
         val sendBtn = TextView(this).apply {
             text = "↑"; setTextColor(Color.BLACK); textSize = 18f; setTypeface(null, Typeface.BOLD)
@@ -182,19 +184,43 @@ class MainActivity : AppCompatActivity() {
             onVoiceMode = { on ->
                 continuousVoice = on; prefs.edit().putBoolean("continuous_voice", on).apply()
                 Toast.makeText(this, if (on) "Голосовой режим включён" else "Голосовой режим выключен", Toast.LENGTH_SHORT).show()
-                if (on && !voice.isListening) toggleMic(false) else if (!on) { voice.stopListen(); voice.stopSpeak() }
+                if (on && !voice.isListening) micBtn.postDelayed({ toggleMic() }, 400)
+                else if (!on) { voice.stopListen(); voice.stopSpeak() }
             },
             onAutoSpeakChanged = { autoSpeak = it },
             onClose = { drawer.closeDrawers() }
         )
         drawer.addView(frame, DrawerLayout.LayoutParams(-1, -1))
         drawer.addView(side.build(), DrawerLayout.LayoutParams(-1, -1, Gravity.START))
-        setContentView(drawer)
-        side.refreshHistory()
-        checkSub()
-    }
 
-    private fun checkSub() {
+        val root = FrameLayout(this)
+        root.addView(drawer, FrameLayout.LayoutParams(-1, -1))
+        val splash = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val splashLogo = ImageView(this).apply {
+            Theme.whiteLogoBitmap(this@MainActivity)?.let { setImageBitmap(it) }
+            layoutParams = FrameLayout.LayoutParams(dp(115), dp(115), Gravity.CENTER)
+        }
+        splash.addView(splashLogo)
+        root.addView(splash, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+
+        fun beat(delay: Long, peak: Float, dur: Long) {
+            splashLogo.postDelayed({
+                splashLogo.animate().scaleX(peak).scaleY(peak).setDuration(dur).withEndAction {
+                    splashLogo.animate().scaleX(1f).scaleY(1f).setDuration(dur + 40).start()
+                }.start()
+            }, delay)
+        }
+        beat(150, 1.15f, 130); beat(430, 1.11f, 120)
+        beat(920, 1.15f, 130); beat(1200, 1.11f, 120)
+        splash.postDelayed({
+            splash.animate().alpha(0f).setDuration(260).withEndAction {
+                root.removeView(splash); checkSub()
+            }.start()
+        }, 1580)
+        side.refreshHistory()
+        }
+            private fun checkSub() {
         val prefs = getSharedPreferences("apex_prefs", Context.MODE_PRIVATE)
         val u = prefs.getString("tg_user", "") ?: ""
         if (u.isBlank()) { showSubGate(false); return }
@@ -203,8 +229,10 @@ class MainActivity : AppCompatActivity() {
             if (!ok) runOnUiThread { showSubGate(true) }
         }
     }
-        private fun showSubGate(unsub: Boolean) {
+
+    private fun showSubGate(unsub: Boolean) {
         val prefs = getSharedPreferences("apex_prefs", Context.MODE_PRIVATE)
+        var visitedChannel = false
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(22), dp(22), dp(22))
             background = Theme.glassBox(20f, this@MainActivity, Theme.BG_PANEL, Color.parseColor("#2E2E36"))
@@ -222,6 +250,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER; setPadding(dp(14), dp(12), dp(14), dp(12))
             background = Theme.glassBox(14f, this@MainActivity, Color.WHITE, Color.WHITE)
             setOnClickListener {
+                visitedChannel = true
                 val url = Uri.Builder().scheme("https").authority("t.me").appendPath("Apexassistantcore").build()
                 startActivity(Intent(Intent.ACTION_VIEW, url))
             }
@@ -235,7 +264,13 @@ class MainActivity : AppCompatActivity() {
         box.addView(subBtn); box.addView(okBtn)
         val dlg = AlertDialog.Builder(this).setView(box).setCancelable(false).create()
         dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        okBtn.setOnClickListener { prefs.edit().putString("tg_user", "member").apply(); dlg.dismiss() }
+        okBtn.setOnClickListener {
+            if (!visitedChannel) {
+                Toast.makeText(this, "Сначала нажмите «Подписаться на канал» и подпишитесь", Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.edit().putString("tg_user", "member").apply(); dlg.dismiss()
+            }
+        }
         dlg.show()
     }
 
@@ -261,27 +296,18 @@ class MainActivity : AppCompatActivity() {
         else { activeSpeakBtn?.text = "Озвучить"; activeSpeakBtn = btn; btn.text = "Стоп"; voice.speak(text) }
     }
 
-    private fun toggleMic(wakeWordMode: Boolean = false) {
-        if (!wakeWordMode && voice.isListening) {
+    private fun toggleMic() {
+        if (voice.isListening) {
             voice.stopListen(); micBtn.setColorFilter(Color.WHITE)
             micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start(); return
         }
-        micBtn.setColorFilter(if (wakeWordMode) Color.parseColor("#A1A1AA") else Color.parseColor("#EF4444"))
-        voice.startListen(silent = wakeWordMode,
-            onRms = { v -> if (!wakeWordMode) { val s = 1f + v.coerceIn(0f, 10f) / 35f; micBtn.scaleX = s; micBtn.scaleY = s } },
+        micBtn.setColorFilter(Color.parseColor("#EF4444"))
+        voice.startListen(
+            onRms = { v -> val s = 1f + v.coerceIn(0f, 10f) / 35f; micBtn.scaleX = s; micBtn.scaleY = s },
             onResult = { said ->
                 micBtn.setColorFilter(Color.WHITE); micBtn.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
                 val clean = said?.trim() ?: ""
-                if (wakeWordMode) {
-                    val low = clean.lowercase()
-                    if (low.contains("апекс") || low.contains("apex")) {
-                        val after = low.substringAfter("апекс").substringAfter("apex").trim()
-                        if (after.length > 1) send(after) else toggleMic(false)
-                    } else if (continuousVoice) toggleMic(true)
-                } else {
-                    if (clean.isNotEmpty()) send(clean)
-                    else if (continuousVoice) toggleMic(true)
-                }
+                if (clean.isNotEmpty()) send(clean)
             }
         )
     }
