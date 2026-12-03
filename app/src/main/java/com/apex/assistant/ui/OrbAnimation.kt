@@ -11,8 +11,8 @@ import kotlin.math.sin
 
 class ObsidianGridView(ctx: Context) : View(ctx) {
     private var scan = 0f
-    private val linePaint = Paint().apply { color = Color.argb(16, 148, 163, 184); strokeWidth = 1f }
-    private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND }
+    private val linePaint = Paint().apply { color = Color.argb(20, 255, 255, 255); strokeWidth = 1f }
+    private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f; strokeCap = Paint.Cap.ROUND }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     init {
@@ -34,10 +34,10 @@ class ObsidianGridView(ctx: Context) : View(ctx) {
             val dir = if (i % 2 == 0) scan else (1f - scan)
             val py = dir * (height + beamLen) - beamLen
             pulsePaint.shader = LinearGradient(gx, py, gx, py + beamLen,
-                intArrayOf(Color.TRANSPARENT, Color.argb(115, 56, 189, 248), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+                intArrayOf(Color.TRANSPARENT, Color.argb(120, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
             canvas.drawLine(gx, py, gx, py + beamLen, pulsePaint)
-            dotPaint.color = Color.argb(160, 56, 189, 248)
-            canvas.drawCircle(gx, py + beamLen / 2f, 2.5f, dotPaint)
+            dotPaint.color = Color.argb(180, 255, 255, 255)
+            canvas.drawCircle(gx, py + beamLen / 2f, 2.3f, dotPaint)
         }
 
         val rows = (height / step).toInt()
@@ -45,7 +45,7 @@ class ObsidianGridView(ctx: Context) : View(ctx) {
             val gy = j * step
             val px = scan * (width + beamLen) - beamLen
             pulsePaint.shader = LinearGradient(px, gy, px + beamLen, gy,
-                intArrayOf(Color.TRANSPARENT, Color.argb(85, 248, 250, 252), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+                intArrayOf(Color.TRANSPARENT, Color.argb(95, 228, 228, 231), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
             canvas.drawLine(px, gy, px + beamLen, gy, pulsePaint)
         }
     }
@@ -72,7 +72,7 @@ class LiquidOrbView(ctx: Context) : View(ctx) {
         val r = width * 0.36f
 
         glow.shader = RadialGradient(cx, cy + floatY, r * 1.45f,
-            intArrayOf(Color.argb((75 + breath * 25).toInt(), 56, 189, 248), Color.argb(25, 255, 255, 255), Color.TRANSPARENT),
+            intArrayOf(Color.argb((55 + breath * 20).toInt(), 255, 255, 255), Color.argb(18, 212, 212, 216), Color.TRANSPARENT),
             null, Shader.TileMode.CLAMP)
         canvas.drawCircle(cx, cy + floatY, r * 1.45f, glow)
 
@@ -89,11 +89,11 @@ class LiquidOrbView(ctx: Context) : View(ctx) {
                 if (deg == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
             path.close()
-            wavePaint.strokeWidth = 2.2f - layer * 0.4f
+            wavePaint.strokeWidth = 2.0f - layer * 0.4f
             wavePaint.color = when (layer) {
-                0 -> Color.argb(180, 248, 250, 252)
-                1 -> Color.argb(130, 56, 189, 248)
-                else -> Color.argb(75, 148, 163, 184)
+                0 -> Color.argb(190, 255, 255, 255)
+                1 -> Color.argb(110, 212, 212, 216)
+                else -> Color.argb(55, 161, 161, 170)
             }
             canvas.drawPath(path, wavePaint)
         }
@@ -128,7 +128,7 @@ class LiquidCapsuleLayout(ctx: Context) : FrameLayout(ctx) {
         val rad = 26f * resources.displayMetrics.density
         val m = Matrix().apply { postRotate(angle, width / 2f, height / 2f) }
         p.shader = SweepGradient(width / 2f, height / 2f,
-            intArrayOf(Theme.BORDER_GLASS, Theme.ACCENT, Color.WHITE, Theme.ACCENT_DARK, Theme.BORDER_GLASS),
+            intArrayOf(Theme.BORDER_GLASS, Color.argb(160, 255, 255, 255), Theme.BORDER_GLASS, Color.argb(90, 212, 212, 216), Theme.BORDER_GLASS),
             null).apply { setLocalMatrix(m) }
         canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), rad, rad, p)
         super.dispatchDraw(canvas)
