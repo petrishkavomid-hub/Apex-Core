@@ -52,12 +52,14 @@ object AiClient {
     private fun askVision(question: String, images: List<String>): String {
         val vKey = BuildConfig.VISION_KEY.trim()
         if (vKey.isBlank()) return "Не задан секрет VISION_KEY в GitHub Secrets."
-        val q = question.ifBlank { "Подробно опиши, что изображено на этих фото, на русском языке." }
-        val parts = JSONArray().put(JSONObject().put("type", "text").put("text", q))
+        val q = question.ifBlank { "Максимально подробно и детально опиши всё, что изображено на этих фотографиях, на русском языке." }
+        val parts = JSONArray().put(JSONObject().put("type", "text").put("text", "Отвечай строго на русском языке, развёрнуто и подробно, без использования звёздочек и markdown-разметки. Запрос пользователя: $q"))
         images.forEach { b64 ->
             parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$b64")))
         }
-        val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", parts))
+        val msgs = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", "Ты Apex AI. Всегда отвечай подробно, структурированно и исключительно на русском языке, без звёздочек markdown."))
+            .put(JSONObject().put("role", "user").put("content", parts))
 
         val visionModels = listOf(
             "google/gemini-2.0-flash-exp:free",
@@ -79,7 +81,7 @@ object AiClient {
                 val code = c.responseCode
                 val raw = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
                 if (code in 200..299 && raw.trim().startsWith("{")) {
-                    val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+                    val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").replace("*", "").trim()
                     if (ans.isNotBlank()) return ans
                 }
             } catch (_: Exception) {}
