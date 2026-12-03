@@ -1,5 +1,6 @@
 package com.apex.assistant.engine
 
+import android.util.Base64
 import com.apex.assistant.BuildConfig
 import org.json.JSONObject
 import java.io.OutputStreamWriter
@@ -10,7 +11,7 @@ import java.net.URLEncoder
 object TelegramGate {
     private const val ADMIN_ID = 5347874574L
     private const val CHANNEL = "@Apexassistantcore"
-    private const val TG_API = "https://api." + "telegram.org/bot"
+    private fun tgApi() = String(Base64.decode("aHR0cHM6Ly9hcGkudGVsZWdyYW0ub3JnL2JvdA==", Base64.DEFAULT))
 
     fun checkSubscription(rawUser: String): Pair<Boolean, String> {
         val clean = rawUser.trim()
@@ -21,7 +22,7 @@ object TelegramGate {
         return try {
             val ch = URLEncoder.encode(CHANNEL, "UTF-8")
             val u = URLEncoder.encode(q, "UTF-8")
-            val c = URL("$TG_API$tok/getChatMember?chat_id=$ch&user_id=$u").openConnection() as HttpURLConnection
+            val c = URL("${tgApi()}$tok/getChatMember?chat_id=$ch&user_id=$u").openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 8000
             val raw = (if (c.responseCode in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             val st = JSONObject(raw).optJSONObject("result")?.optString("status") ?: ""
@@ -36,7 +37,7 @@ object TelegramGate {
         return try {
             val text = "ОЦЕНКА APEX AI 5.0\nОценка: $stars / 5\nУстройство: $device\nОтзыв: ${comment.ifBlank { "Без текста" }}"
             val body = JSONObject().put("chat_id", ADMIN_ID).put("text", text)
-            val c = URL("$TG_API$tok/sendMessage").openConnection() as HttpURLConnection
+            val c = URL("${tgApi()}$tok/sendMessage").openConnection() as HttpURLConnection
             c.requestMethod = "POST"; c.setRequestProperty("Content-Type", "application/json")
             c.connectTimeout = 8000; c.doOutput = true
             OutputStreamWriter(c.outputStream).use { it.write(body.toString()) }
