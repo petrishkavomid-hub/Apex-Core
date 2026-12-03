@@ -2,10 +2,8 @@ package com.apex.assistant.engine
 
 import android.Manifest
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -20,7 +18,6 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var sr: SpeechRecognizer? = null
-    private val audio = act.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     var isListening = false
         private set
 
@@ -39,14 +36,6 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         })
     }
 
-    private fun setBeepMuted(mute: Boolean) {
-        try {
-            val dir = if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
-            audio.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, dir, 0)
-            audio.adjustStreamVolume(AudioManager.STREAM_SYSTEM, dir, 0)
-        } catch (_: Exception) {}
-    }
-
     fun speak(text: String) {
         if (!ttsReady) { onDoneSpeaking(); return }
         val clean = text.replace(Regex("[*#_`]"), "").trim()
@@ -62,7 +51,6 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         }
         stopSpeak()
         isListening = true
-        if (silent) setBeepMuted(true)
         sr?.destroy()
         sr = SpeechRecognizer.createSpeechRecognizer(act).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -71,14 +59,9 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                 override fun onRmsChanged(rmsdB: Float) { onRms(rmsdB) }
                 override fun onBufferReceived(b: ByteArray?) {}
                 override fun onEndOfSpeech() {}
-                override fun onError(err: Int) {
-                    isListening = false
-                    if (silent) setBeepMuted(false)
-                    onResult(null)
-                }
+                override fun onError(err: Int) { isListening = false; onResult(null) }
                 override fun onResults(res: Bundle?) {
                     isListening = false
-                    if (silent) setBeepMuted(false)
                     onResult(res?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
                 }
                 override fun onPartialResults(p: Bundle?) {}
@@ -94,14 +77,6 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         sr?.startListening(intent)
     }
 
-    fun stopListen() {
-        isListening = false
-        setBeepMuted(false)
-        sr?.cancel()
-    }
-
-    fun destroy() {
-        setBeepMuted(false)
-        sr?.destroy(); tts?.shutdown()
-    }
+    fun stopListen() { isListening = false; sr?.cancel() }
+    fun destroy() { sr?.destroy(); tts?.shutdown() }
 }
