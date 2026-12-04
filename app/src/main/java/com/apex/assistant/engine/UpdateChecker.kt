@@ -6,9 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
-import android.util.Base64
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -24,90 +22,126 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 object UpdateChecker {
-    private fun relUrl() = String(Base64.decode("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9yZXBvcy9wZXRyaXNoa2F2b21pZC1odWIvQXBleC1Db3JlL3JlbGVhc2VzL2xhdGVzdA==", Base64.DEFAULT))
+    private const val REPO = "petrishkavomid-hub/Apex-Core"
 
     fun check(act: Activity) {
         thread {
             try {
-                val c = URL("${relUrl()}?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
-                c.setRequestProperty("Accept", "application/vnd.github+json")
-                c.setRequestProperty("Cache-Control", "no-cache")
-                c.connectTimeout = 6000; c.readTimeout = 6000
-                if (c.responseCode !in 200..299) return@thread
-                val obj = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                val tag = obj.optString("tag_name", "")
+                val url = URL("https://github.com")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "ApexAI")
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                }
+                if (conn.responseCode != 200) return@thread
+                val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                val tag = json.optString("tag_name", "")
                 val remoteNum = tag.substringAfterLast(".").toIntOrNull() ?: return@thread
                 if (remoteNum <= BuildConfig.BUILD_NUM) return@thread
-                val assets = obj.optJSONArray("assets") ?: return@thread
+
+                val assets = json.optJSONArray("assets") ?: return@thread
                 var apkUrl = ""
                 for (i in 0 until assets.length()) {
                     val a = assets.getJSONObject(i)
                     if (a.optString("name").endsWith(".apk")) {
-                        apkUrl = a.optString("browser_download_url"); break
+                        apkUrl = a.optString("browser_download_url")
+                        break
                     }
                 }
-                if (apkUrl.isNotBlank()) act.runOnUiThread { showDialog(act, tag, apkUrl) }
+                if (apkUrl.isBlank()) return@thread
+                act.runOnUiThread { showDialog(act, tag, apkUrl) }
             } catch (_: Exception) {}
         }
     }
 
     private fun showDialog(act: Activity, tag: String, apkUrl: String) {
+        if (act.isFinishing) return
         val d = act.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+
         val box = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(22), dp(22), dp(18))
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(22))
             background = Theme.glassBox(20f, act, Theme.BG_PANEL, Color.parseColor("#2E2E36"))
         }
         box.addView(TextView(act).apply {
-            text = "Доступно обновление $tag"; setTextColor(Color.WHITE); textSize = 18f
-            setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            text = "Доступно обновление $tag"
+            setTextColor(Color.WHITE); textSize = 18f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
         })
-        val sub = TextView(act).apply {
-            text = "Вышла новая версия Apex AI. Все чаты, заметки и настройки сохранятся."; setTextColor(Theme.TEXT_SUB)
-            textSize = 14f; gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(16))
-        }
-        box.addView(sub)
+        box.addView(TextView(act).apply {
+            text = "Вышла новая версия Apex AI. Обновите приложение в один клик, чтобы получить свежие улучшения."
+            setTextColor(Theme.TEXT_SUB); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(18))
+        })
         val btn = TextView(act).apply {
-            text = "Обновить сейчас"; setTextColor(Color.BLACK); textSize = 14f; setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER; setPadding(dp(14), dp(12), dp(14), dp(12))
+            text = "Обновить сейчас"
+            setTextColor(Color.BLACK); textSize = 14f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             background = Theme.glassBox(14f, act, Color.WHITE, Color.WHITE)
         }
-        val later = TextView(act).apply {
-            text = "Позже"; setTextColor(Theme.TEXT_MUTED); textSize = 13f; gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, 0)
-        }
-        box.addView(btn); box.addView(later)
+        box.addView(btn)
+
         val dlg = AlertDialog.Builder(act).setView(box).setCancelable(true).create()
         dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        later.setOnClickListener { dlg.dismiss() }
         btn.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !act.packageManager.canRequestPackageInstalls()) {
-                Toast.makeText(act, "Разрешите установку из этого источника и нажмите снова", Toast.LENGTH_LONG).show()
+            if (!act.packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(act, "Разрешите установку обновлений для Apex AI", Toast.LENGTH_LONG).show()
                 act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
                 return@setOnClickListener
             }
-            btn.isEnabled = false; btn.text = "Загрузка обновления..."
-            thread {
-                try {
-                    val f = File(act.cacheDir, "apex_update.apk")
-                    URL(apkUrl).openStream().use { inp -> FileOutputStream(f).use { out -> inp.copyTo(out) } }
-                    act.runOnUiThread {
-                        dlg.dismiss()
-                        val uri = FileProvider.getUriForFile(act, "${act.packageName}.fileprovider", f)
-                        val inst = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            btn.isEnabled = false
+            btn.text = "Подключение... 0%"
+            downloadAndInstall(act, apkUrl, dlg, btn)
+        }
+        dlg.show()
+    }
+
+    private fun downloadAndInstall(act: Activity, apkUrl: String, dlg: AlertDialog, btn: TextView) {
+        thread {
+            try {
+                val file = File(act.cacheDir, "apex_update.apk")
+                val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                }
+                val total = conn.contentLengthLong
+                var downloaded = 0L
+                var lastPct = -1
+                conn.inputStream.use { inp ->
+                    FileOutputStream(file).use { out ->
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val r = inp.read(buf)
+                            if (r <= 0) break
+                            out.write(buf, 0, r)
+                            downloaded += r
+                            if (total > 0) {
+                                val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    act.runOnUiThread { btn.text = "Скачивание... $pct%" }
+                                }
+                            } else {
+                                val kb = downloaded / 1024
+                                act.runOnUiThread { btn.text = "Загружено: $kb КБ" }
+                            }
                         }
-                        act.startActivity(inst)
                     }
-                } catch (e: Exception) {
-                    act.runOnUiThread {
-                        btn.isEnabled = true; btn.text = "Обновить сейчас"
-                        Toast.makeText(act, "Ошибка загрузки: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
-                    }
+                }
+                val uri = FileProvider.getUriForFile(act, "${act.packageName}.fileprovider", file)
+                val install = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                act.runOnUiThread { dlg.dismiss(); act.startActivity(install) }
+            } catch (_: Exception) {
+                act.runOnUiThread {
+                    btn.isEnabled = true
+                    btn.text = "Повторить загрузку"
+                    Toast.makeText(act, "Ошибка загрузки обновления", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        dlg.show()
     }
 }
