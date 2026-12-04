@@ -30,7 +30,7 @@ object UpdateChecker {
                 val url = URL("https://github.com")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "ApexAI-App")
+                    setRequestProperty("User-Agent", "ApexAI-Client")
                     connectTimeout = 8000
                     readTimeout = 8000
                 }
@@ -38,11 +38,6 @@ object UpdateChecker {
                 val list = JSONArray(conn.inputStream.bufferedReader().readText())
                 for (r in 0 until list.length()) {
                     val json = list.getJSONObject(r)
-                    if (json.optBoolean("prerelease", false)) continue
-                    val tag = json.optString("tag_name", "")
-                    val remoteNum = tag.substringAfterLast(".").toIntOrNull() ?: continue
-                    if (remoteNum <= BuildConfig.BUILD_NUM) return@thread
-
                     val assets = json.optJSONArray("assets") ?: continue
                     var apkUrl = ""
                     for (i in 0 until assets.length()) {
@@ -52,10 +47,13 @@ object UpdateChecker {
                             break
                         }
                     }
-                    if (apkUrl.isNotBlank()) {
+                    if (apkUrl.isBlank()) continue
+                    val tag = json.optString("tag_name", "")
+                    val remoteNum = tag.substringAfterLast(".").toIntOrNull() ?: continue
+                    if (remoteNum > BuildConfig.BUILD_NUM) {
                         act.runOnUiThread { showDialog(act, tag, apkUrl) }
-                        return@thread
                     }
+                    return@thread
                 }
             } catch (_: Exception) {}
         }
