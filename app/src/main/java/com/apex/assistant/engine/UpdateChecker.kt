@@ -14,7 +14,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.apex.assistant.BuildConfig
 import com.apex.assistant.ui.Theme
-import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -30,27 +30,33 @@ object UpdateChecker {
                 val url = URL("https://github.com")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "ApexAI")
-                    connectTimeout = 6000
-                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "ApexAI-App")
+                    connectTimeout = 8000
+                    readTimeout = 8000
                 }
                 if (conn.responseCode != 200) return@thread
-                val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                val tag = json.optString("tag_name", "")
-                val remoteNum = tag.substringAfterLast(".").toIntOrNull() ?: return@thread
-                if (remoteNum <= BuildConfig.BUILD_NUM) return@thread
+                val list = JSONArray(conn.inputStream.bufferedReader().readText())
+                for (r in 0 until list.length()) {
+                    val json = list.getJSONObject(r)
+                    if (json.optBoolean("prerelease", false)) continue
+                    val tag = json.optString("tag_name", "")
+                    val remoteNum = tag.substringAfterLast(".").toIntOrNull() ?: continue
+                    if (remoteNum <= BuildConfig.BUILD_NUM) return@thread
 
-                val assets = json.optJSONArray("assets") ?: return@thread
-                var apkUrl = ""
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    if (a.optString("name").endsWith(".apk")) {
-                        apkUrl = a.optString("browser_download_url")
-                        break
+                    val assets = json.optJSONArray("assets") ?: continue
+                    var apkUrl = ""
+                    for (i in 0 until assets.length()) {
+                        val a = assets.getJSONObject(i)
+                        if (a.optString("name").endsWith(".apk")) {
+                            apkUrl = a.optString("browser_download_url")
+                            break
+                        }
+                    }
+                    if (apkUrl.isNotBlank()) {
+                        act.runOnUiThread { showDialog(act, tag, apkUrl) }
+                        return@thread
                     }
                 }
-                if (apkUrl.isBlank()) return@thread
-                act.runOnUiThread { showDialog(act, tag, apkUrl) }
             } catch (_: Exception) {}
         }
     }
