@@ -12,6 +12,7 @@ import android.media.MediaRecorder
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
+import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.apex.assistant.BuildConfig
@@ -126,9 +127,9 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         return out.toByteArray()
     }
 
-    private fun transcribeGroq(wavBytes: ByteArray): String? {
+    private fun transcribeGroq(wavBytes: ByteArray): Pair<String?, String> {
         val key = BuildConfig.GROQ_KEY
-        if (key.isBlank()) return null
+        if (key.isBlank()) return null to "GROQ_KEY пустой"
         return try {
             val boundary = "----ApexBoundary${System.currentTimeMillis()}"
             val conn = (URL("https://groq.com").openConnection() as HttpURLConnection).apply {
@@ -150,11 +151,18 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                 dos.write(wavBytes)
                 dos.writeBytes("\r\n--$boundary--\r\n")
             }
-            if (conn.responseCode in 200..299) {
+            val code = conn.responseCode
+            if (code in 200..299) {
                 val resp = conn.inputStream.bufferedReader().readText()
-                JSONObject(resp).optString("text", "").trim().ifBlank { null }
-            } else null
-        } catch (_: Exception) { null }
+                val txt = JSONObject(resp).optString("text", "").trim().ifBlank { null }
+                txt to "OK: ${txt ?: "пусто"}"
+            } else {
+                val err = conn.errorStream?.bufferedReader()?.readText()?.take(80) ?: ""
+                null to "HTTP $code $err"
+            }
+        } catch (e: Exception) {
+            null to "Ошибка сети: ${e.message?.take(50)}"
+        }
     }
         fun startSilentMonitor(onVoiceDetected: () -> Unit) {
         if (isListening || speaking) return
@@ -177,14 +185,23 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
             val rec = try {
                 AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
-            } catch (_: Exception) { isListening = false; act.runOnUiThread { onResult(null) }; return@thread }
-            if (rec.state != AudioRecord.STATE_INITIALIZED) { isListening = false; act.runOnUiThread { onResult(null) }; return@thread }
+            } catch (e: Exception) {
+                isListening = false
+                act.runOnUiThread { Toast.makeText(act, "Mic err: ${e.message}", Toast.LENGTH_SHORT).show(); onResult(null) }
+                return@thread
+            }
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                isListening = false
+                act.runOnUiThread { Toast.makeText(act, "Mic не инициализирован", Toast.LENGTH_SHORT).show(); onResult(null) }
+                return@thread
+            }
 
             val preRoll = ArrayDeque<ByteArray>()
             val pcmOut = ByteArrayOutputStream()
             val buf = ShortArray(minBuf / 2)
             val byteBuf = ByteBuffer.allocate(buf.size * 2).order(ByteOrder.LITTLE_ENDIAN)
             var spoke = false
+            var peakAvg = 0L
             var lastVoiceAt = System.currentTimeMillis()
             val startedAt = System.currentTimeMillis()
 
@@ -202,23 +219,24 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                         }
                         val chunk = byteBuf.array().copyOf(read * 2)
                         val avg = sum / read
+                        if (avg > peakAvg) peakAvg = avg
                         val rms = (avg / 240f).coerceIn(0f, 10f)
                         act.runOnUiThread { onRms(rms) }
                         if (!spoke) {
                             preRoll.addLast(chunk)
                             if (preRoll.size > 10) preRoll.removeFirst()
-                            if (avg > 210) {
+                            if (avg > 180) {
                                 spoke = true
                                 lastVoiceAt = System.currentTimeMillis()
                                 while (preRoll.isNotEmpty()) pcmOut.write(preRoll.removeFirst())
                             }
                         } else {
                             pcmOut.write(chunk)
-                            if (avg > 210) lastVoiceAt = System.currentTimeMillis()
+                            if (avg > 180) lastVoiceAt = System.currentTimeMillis()
                         }
                         val now = System.currentTimeMillis()
                         if (spoke && now - lastVoiceAt > 1150) break
-                        if (!spoke && now - startedAt > 8000) break
+                        if (!spoke && now - startedAt > 5000) break
                         if (now - startedAt > 15000) break
                     }
                 }
@@ -228,9 +246,16 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             }
 
             val raw = pcmOut.toByteArray()
-            val text = if (spoke && raw.size > 3200) transcribeGroq(pcmToWav(raw, rate)) else null
+            val (text, diag) = if (spoke && raw.size > 3200) {
+                transcribeGroq(pcmToWav(raw, rate))
+            } else {
+                null to "Тихо (peak=$peakAvg, bytes=${raw.size})"
+            }
             isListening = false
-            act.runOnUiThread { onResult(text) }
+            act.runOnUiThread {
+                Toast.makeText(act, diag, Toast.LENGTH_SHORT).show()
+                onResult(text)
+            }
         }
     }
 
