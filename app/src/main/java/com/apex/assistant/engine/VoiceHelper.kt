@@ -33,7 +33,6 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var player: MediaPlayer? = null
-    @Volatile private var monitoring = false
     @Volatile private var speaking = false
     var isListening = false
         private set
@@ -157,51 +156,16 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             } else null
         } catch (_: Exception) { null }
     }
-        @SuppressLint("MissingPermission")
-    fun startSilentMonitor(onVoiceDetected: () -> Unit) {
-        if (monitoring || isListening || speaking) return
+        fun startSilentMonitor(onVoiceDetected: () -> Unit) {
+        if (isListening || speaking) return
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        monitoring = true
-        thread {
-            Thread.sleep(700)
-            if (!monitoring || isListening || speaking) { monitoring = false; return@thread }
-            val rate = 16000
-            val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
-            val rec = try {
-                AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
-            } catch (_: Exception) { monitoring = false; return@thread }
-            if (rec.state != AudioRecord.STATE_INITIALIZED) { monitoring = false; return@thread }
-            val buf = ShortArray(minBuf / 2)
-            var hits = 0
-            try {
-                rec.startRecording()
-                while (monitoring && !isListening && !speaking) {
-                    val read = rec.read(buf, 0, buf.size)
-                    if (read > 0) {
-                        var sum = 0L
-                        for (i in 0 until read) sum += abs(buf[i].toInt())
-                        val avg = sum / read
-                        if (avg > 220) hits++ else hits = 0
-                        if (hits >= 2) {
-                            monitoring = false
-                            act.runOnUiThread { onVoiceDetected() }
-                            break
-                        }
-                    }
-                }
-            } catch (_: Exception) {}
-            finally {
-                monitoring = false
-                try { rec.stop(); rec.release() } catch (_: Exception) {}
-            }
-        }
+        act.runOnUiThread { onVoiceDetected() }
     }
 
-    fun stopSilentMonitor() { monitoring = false }
+    fun stopSilentMonitor() {}
 
     @SuppressLint("MissingPermission")
     fun startListen(onRms: (Float) -> Unit, onResult: (String?) -> Unit) {
-        stopSilentMonitor()
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
             onResult(null); return
@@ -216,6 +180,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             } catch (_: Exception) { isListening = false; act.runOnUiThread { onResult(null) }; return@thread }
             if (rec.state != AudioRecord.STATE_INITIALIZED) { isListening = false; act.runOnUiThread { onResult(null) }; return@thread }
 
+            val preRoll = ArrayDeque<ByteArray>()
             val pcmOut = ByteArrayOutputStream()
             val buf = ShortArray(minBuf / 2)
             val byteBuf = ByteBuffer.allocate(buf.size * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -235,18 +200,26 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                             sum += abs(s.toInt())
                             byteBuf.putShort(s)
                         }
+                        val chunk = byteBuf.array().copyOf(read * 2)
                         val avg = sum / read
-                        val rms = (avg / 250f).coerceIn(0f, 10f)
+                        val rms = (avg / 240f).coerceIn(0f, 10f)
                         act.runOnUiThread { onRms(rms) }
-                        if (avg > 220) {
-                            spoke = true
-                            lastVoiceAt = System.currentTimeMillis()
+                        if (!spoke) {
+                            preRoll.addLast(chunk)
+                            if (preRoll.size > 10) preRoll.removeFirst()
+                            if (avg > 210) {
+                                spoke = true
+                                lastVoiceAt = System.currentTimeMillis()
+                                while (preRoll.isNotEmpty()) pcmOut.write(preRoll.removeFirst())
+                            }
+                        } else {
+                            pcmOut.write(chunk)
+                            if (avg > 210) lastVoiceAt = System.currentTimeMillis()
                         }
-                        pcmOut.write(byteBuf.array(), 0, read * 2)
                         val now = System.currentTimeMillis()
-                        if (spoke && now - lastVoiceAt > 1100) break
-                        if (!spoke && now - startedAt > 4500) break
-                        if (now - startedAt > 14000) break
+                        if (spoke && now - lastVoiceAt > 1150) break
+                        if (!spoke && now - startedAt > 8000) break
+                        if (now - startedAt > 15000) break
                     }
                 }
             } catch (_: Exception) {}
@@ -255,12 +228,12 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             }
 
             val raw = pcmOut.toByteArray()
-            val text = if (spoke && raw.size > 3000) transcribeGroq(pcmToWav(raw, rate)) else null
+            val text = if (spoke && raw.size > 3200) transcribeGroq(pcmToWav(raw, rate)) else null
             isListening = false
             act.runOnUiThread { onResult(text) }
         }
     }
 
-    fun stopListen() { stopSilentMonitor(); isListening = false }
-    fun destroy() { stopSilentMonitor(); isListening = false; stopSpeak(); try { tts?.shutdown() } catch (_: Exception) {} }
+    fun stopListen() { isListening = false }
+    fun destroy() { isListening = false; stopSpeak(); try { tts?.shutdown() } catch (_: Exception) {} }
 }
