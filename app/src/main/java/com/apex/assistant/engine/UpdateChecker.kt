@@ -1,156 +1,95 @@
 package com.apex.assistant.engine
 
-import android.app.Activity
-import android.app.AlertDialog
-import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
-import android.net.Uri
-import android.provider.Settings
-import android.view.Gravity
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
-import androidx.core.content.FileProvider
 import com.apex.assistant.BuildConfig
-import com.apex.assistant.ui.Theme
 import org.json.JSONArray
-import java.io.File
-import java.io.FileOutputStream
+import org.json.JSONObject
+import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.concurrent.thread
 
-object UpdateChecker {
-    private const val REPO = "petrishkavomid-hub/Apex-Core"
+object AiClient {
+    private const val SYS = "Ты — Apex AI 5.0, голосовой и текстовый ассистент от Derek Stealth (@Apexassistantcore). Никогда не называй себя ChatGPT или OpenAI. Отвечай кратко, по делу и на русском языке."
 
-    fun check(act: Activity) {
-        thread {
+    fun ask(history: List<Pair<String, String>>, imagesBase64: List<String>): String {
+        val key = BuildConfig.GROQ_KEY
+        if (key.isBlank()) return "Ошибка: не задан ключ GROQ_KEY."
+        return try {
+            var visionInfo = ""
+            if (imagesBase64.isNotEmpty()) {
+                val v = analyzeImages(imagesBase64)
+                if (v.isNotBlank()) visionInfo = "\n[Описание изображений: $v]"
+            }
+            val messages = JSONArray().apply {
+                put(JSONObject().put("role", "system").put("content", SYS))
+                history.takeLast(12).forEachIndexed { idx, (role, text) ->
+                    val content = if (idx == history.takeLast(12).lastIndex && visionInfo.isNotEmpty()) "$text$visionInfo" else text
+                    put(JSONObject().put("role", role).put("content", content))
+                }
+            }
+            val body = JSONObject()
+                .put("model", "llama-3.3-70b-versatile")
+                .put("messages", messages)
+                .put("temperature", 0.6)
+                .toString()
+
+            val conn = (URL("https://groq.com").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 15000
+                readTimeout = 20000
+                setRequestProperty("Authorization", "Bearer $key")
+                setRequestProperty("Content-Type", "application/json")
+            }
+            OutputStreamWriter(conn.outputStream).use { it.write(body) }
+            if (conn.responseCode in 200..299) {
+                val res = JSONObject(conn.inputStream.bufferedReader().readText())
+                res.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+            } else {
+                val err = conn.errorStream?.bufferedReader()?.readText()?.take(100) ?: ""
+                "Ошибка сервера (${conn.responseCode}): $err"
+            }
+        } catch (e: Exception) {
+            "Ошибка сети: ${e.message}"
+        }
+    }
+
+    private fun analyzeImages(imagesBase64: List<String>): String {
+        val vKey = BuildConfig.VISION_KEY
+        if (vKey.isBlank()) return ""
+        val sb = StringBuilder()
+        imagesBase64.take(4).forEach { b64 ->
             try {
-                val url = URL("https://github.com")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "ApexAI")
-                    connectTimeout = 8000
-                    readTimeout = 8000
+                val req = JSONObject().put("requests", JSONArray().put(
+                    JSONObject()
+                        .put("image", JSONObject().put("content", b64))
+                        .put("features", JSONArray().apply {
+                            put(JSONObject().put("type", "LABEL_DETECTION").put("maxResults", 6))
+                            put(JSONObject().put("type", "WEB_DETECTION").put("maxResults", 4))
+                            put(JSONObject().put("type", "TEXT_DETECTION").put("maxResults", 2))
+                        })
+                )).toString()
+                val conn = (URL("https://googleapis.com").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    setRequestProperty("Content-Type", "application/json")
                 }
-                if (conn.responseCode != 200) return@thread
-                val list = JSONArray(conn.inputStream.bufferedReader().readText())
-                var bestNum = BuildConfig.BUILD_NUM
-                var bestTag = ""
-                var bestUrl = ""
-
-                for (r in 0 until list.length()) {
-                    val json = list.getJSONObject(r)
-                    val tag = json.optString("tag_name", "")
-                    if (!tag.startsWith("v5.0.")) continue
-                    val num = tag.removePrefix("v5.0.").toIntOrNull() ?: continue
-                    if (num <= bestNum) continue
-                    val assets = json.optJSONArray("assets") ?: continue
-                    for (i in 0 until assets.length()) {
-                        val a = assets.getJSONObject(i)
-                        if (a.optString("name").endsWith(".apk")) {
-                            bestNum = num
-                            bestTag = tag
-                            bestUrl = a.optString("browser_download_url")
-                            break
-                        }
+                OutputStreamWriter(conn.outputStream).use { it.write(req) }
+                if (conn.responseCode in 200..299) {
+                    val r0 = JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("responses").getJSONObject(0)
+                    r0.optJSONObject("webDetection")?.optJSONArray("bestGuessLabels")?.let { arr ->
+                        for (i in 0 until arr.length()) sb.append(arr.getJSONObject(i).optString("label")).append(", ")
                     }
-                }
-                if (bestUrl.isNotBlank()) {
-                    act.runOnUiThread { showDialog(act, bestTag, bestUrl) }
+                    r0.optJSONArray("labelAnnotations")?.let { arr ->
+                        for (i in 0 until arr.length()) sb.append(arr.getJSONObject(i).optString("description")).append(", ")
+                    }
+                    r0.optJSONArray("textAnnotations")?.optJSONObject(0)?.optString("description")?.let { txt ->
+                        if (txt.isNotBlank()) sb.append("Текст: ").append(txt.take(150)).append(". ")
+                    }
                 }
             } catch (_: Exception) {}
         }
-    }
-
-    private fun showDialog(act: Activity, tag: String, apkUrl: String) {
-        if (act.isFinishing) return
-        val d = act.resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-
-        val box = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(22), dp(22), dp(22))
-            background = Theme.glassBox(20f, act, Theme.BG_PANEL, Color.parseColor("#2E2E36"))
-        }
-        box.addView(TextView(act).apply {
-            text = "Доступно обновление $tag"
-            setTextColor(Color.WHITE); textSize = 18f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-        })
-        box.addView(TextView(act).apply {
-            text = "Вышла новая версия Apex AI. Обновите приложение в один клик, чтобы получить свежие улучшения."
-            setTextColor(Theme.TEXT_SUB); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(18))
-        })
-        val btn = TextView(act).apply {
-            text = "Обновить сейчас"
-            setTextColor(Color.BLACK); textSize = 14f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = Theme.glassBox(14f, act, Color.WHITE, Color.WHITE)
-        }
-        box.addView(btn)
-
-        val dlg = AlertDialog.Builder(act).setView(box).setCancelable(true).create()
-        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        btn.setOnClickListener {
-            if (!act.packageManager.canRequestPackageInstalls()) {
-                Toast.makeText(act, "Разрешите установку обновлений для Apex AI", Toast.LENGTH_LONG).show()
-                act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
-                return@setOnClickListener
-            }
-            btn.isEnabled = false
-            btn.text = "Подключение... 0%"
-            downloadAndInstall(act, apkUrl, dlg, btn)
-        }
-        dlg.show()
-    }
-
-    private fun downloadAndInstall(act: Activity, apkUrl: String, dlg: AlertDialog, btn: TextView) {
-        thread {
-            try {
-                val file = File(act.cacheDir, "apex_update.apk")
-                val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                }
-                val total = conn.contentLengthLong
-                var downloaded = 0L
-                var lastPct = -1
-                conn.inputStream.use { inp ->
-                    FileOutputStream(file).use { out ->
-                        val buf = ByteArray(8192)
-                        while (true) {
-                            val r = inp.read(buf)
-                            if (r <= 0) break
-                            out.write(buf, 0, r)
-                            downloaded += r
-                            if (total > 0) {
-                                val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                                if (pct != lastPct) {
-                                    lastPct = pct
-                                    act.runOnUiThread { btn.text = "Скачивание... $pct%" }
-                                }
-                            } else {
-                                val kb = downloaded / 1024
-                                act.runOnUiThread { btn.text = "Загружено: $kb КБ" }
-                            }
-                        }
-                    }
-                }
-                val uri = FileProvider.getUriForFile(act, "${act.packageName}.fileprovider", file)
-                val install = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                act.runOnUiThread { dlg.dismiss(); act.startActivity(install) }
-            } catch (_: Exception) {
-                act.runOnUiThread {
-                    btn.isEnabled = true
-                    btn.text = "Повторить загрузку"
-                    Toast.makeText(act, "Ошибка загрузки обновления", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
+        return sb.toString().trim()
     }
 }
