@@ -30,30 +30,35 @@ object UpdateChecker {
                 val url = URL("https://github.com")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "ApexAI-Client")
+                    setRequestProperty("User-Agent", "ApexAI")
                     connectTimeout = 8000
                     readTimeout = 8000
                 }
                 if (conn.responseCode != 200) return@thread
                 val list = JSONArray(conn.inputStream.bufferedReader().readText())
+                var bestNum = BuildConfig.BUILD_NUM
+                var bestTag = ""
+                var bestUrl = ""
+
                 for (r in 0 until list.length()) {
                     val json = list.getJSONObject(r)
+                    val tag = json.optString("tag_name", "")
+                    if (!tag.startsWith("v5.0.")) continue
+                    val num = tag.removePrefix("v5.0.").toIntOrNull() ?: continue
+                    if (num <= bestNum) continue
                     val assets = json.optJSONArray("assets") ?: continue
-                    var apkUrl = ""
                     for (i in 0 until assets.length()) {
                         val a = assets.getJSONObject(i)
                         if (a.optString("name").endsWith(".apk")) {
-                            apkUrl = a.optString("browser_download_url")
+                            bestNum = num
+                            bestTag = tag
+                            bestUrl = a.optString("browser_download_url")
                             break
                         }
                     }
-                    if (apkUrl.isBlank()) continue
-                    val tag = json.optString("tag_name", "")
-                    val remoteNum = tag.substringAfterLast(".").toIntOrNull() ?: continue
-                    if (remoteNum > BuildConfig.BUILD_NUM) {
-                        act.runOnUiThread { showDialog(act, tag, apkUrl) }
-                    }
-                    return@thread
+                }
+                if (bestUrl.isNotBlank()) {
+                    act.runOnUiThread { showDialog(act, bestTag, bestUrl) }
                 }
             } catch (_: Exception) {}
         }
