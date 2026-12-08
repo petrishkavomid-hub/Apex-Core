@@ -1,112 +1,249 @@
 package com.apex.assistant.engine
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.apex.assistant.BuildConfig
-import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStreamWriter
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
+import kotlin.concurrent.thread
+import kotlin.math.abs
 
-object AiClient {
-    private fun groqUrl() = String(Base64.decode("aHR0cHM6Ly9hcGkuZ3JvcS5jb20vb3BlbmFpL3YxL2NoYXQvY29tcGxldGlvbnM=", Base64.DEFAULT))
-    private fun orUrl() = String(Base64.decode("aHR0cHM6Ly9vcGVucm91dGVyLmFpL2FwaS92MS9jaGF0L2NvbXBsZXRpb25z", Base64.DEFAULT))
+class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> Unit) {
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var player: MediaPlayer? = null
+    @Volatile private var speaking = false
+    var isListening = false
+        private set
 
-    private const val SYS_PROMPT = "Ты Apex AI — живой, харизматичный и умный ассистент, созданный Derek Stealth. Общайся тепло, дружелюбно и с лёгким юмором, но без клоунады и без смайликов. На обычные вопросы отвечай кратко и по делу (2-4 строки). Если просят написать стих, разобрать тему или описать фото — отвечай развёрнуто и красиво. Если человеку просто грустно или тяжело — искренне и по-дружески поддержи, без шаблонных фраз и БЕЗ каких-либо телефонных номеров, но мягко напомни, что ты ИИ и не заменяешь живых людей и близких. И ТОЛЬКО если пользователь прямо пишет о суициде, самоубийстве или причинении себе вреда — бережно поддержи и дай бесплатные телефоны экстренной психологической помощи: 8-800-333-44-34 (РФ) и единый номер 112."
-
-    fun ask(history: List<Pair<String, String>>, imagesBase64: List<String>): String {
-        if (imagesBase64.isNotEmpty()) return askVision(history.lastOrNull()?.second ?: "", imagesBase64)
-
-        val today = SimpleDateFormat("d MMMM yyyy", Locale("ru", "RU")).format(Date())
-        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", "$SYS_PROMPT Сегодняшняя дата: $today."))
-        history.takeLast(10).forEach { (role, text) ->
-            msgs.put(JSONObject().put("role", role).put("content", text))
-        }
-
-        val key = BuildConfig.GROQ_KEY.trim()
-        if (key.isNotBlank()) {
-            for (mdl in listOf("llama-3.1-8b-instant", "llama-3.3-70b-versatile")) {
-                try {
-                    val payload = JSONObject().put("model", mdl).put("messages", msgs)
-                    val c = URL(groqUrl()).openConnection() as HttpURLConnection
-                    c.requestMethod = "POST"
-                    c.setRequestProperty("Authorization", "Bearer $key")
-                    c.setRequestProperty("Content-Type", "application/json")
-                    c.connectTimeout = 10000; c.readTimeout = 25000; c.doOutput = true
-                    OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
-                    if (c.responseCode in 200..299) {
-                        val raw = c.inputStream.bufferedReader().use { it.readText() }
-                        val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
-                        if (ans.isNotBlank()) return ans
-                    }
-                } catch (_: Exception) {}
+    init {
+        tts = TextToSpeech(act) { st ->
+            if (st == TextToSpeech.SUCCESS) {
+                tts?.language = Locale("ru", "RU")
+                tts?.setPitch(0.84f)
+                tts?.setSpeechRate(1.02f)
+                ttsReady = true
             }
         }
-
-        val vKey = BuildConfig.VISION_KEY.trim()
-        if (vKey.isNotBlank()) {
-            for (mdl in listOf("google/gemini-2.0-flash-exp:free", "openrouter/free")) {
-                try {
-                    val payload = JSONObject().put("model", mdl).put("messages", msgs)
-                    val c = URL(orUrl()).openConnection() as HttpURLConnection
-                    c.requestMethod = "POST"
-                    c.setRequestProperty("Authorization", "Bearer $vKey")
-                    c.setRequestProperty("Content-Type", "application/json")
-                    c.setRequestProperty("HTTP-Referer", "https://github.com")
-                    c.setRequestProperty("X-Title", "Apex AI")
-                    c.connectTimeout = 12000; c.readTimeout = 25000; c.doOutput = true
-                    OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
-                    if (c.responseCode in 200..299) {
-                        val raw = c.inputStream.bufferedReader().use { it.readText() }
-                        val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").replace("*", "").trim()
-                        if (ans.isNotBlank()) return ans
-                    }
-                } catch (_: Exception) {}
-            }
-        }
-        return "Сервер временно недоступен. Проверьте подключение к сети."
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) { speaking = true }
+            override fun onDone(id: String?) { speaking = false; onDoneSpeaking() }
+            override fun onError(id: String?) { speaking = false; onDoneSpeaking() }
+        })
     }
 
-    private fun askVision(question: String, images: List<String>): String {
-        val vKey = BuildConfig.VISION_KEY.trim()
-        if (vKey.isBlank()) return "Не задан секрет VISION_KEY в GitHub Secrets."
-        val q = question.ifBlank { "Максимально подробно и детально опиши всё, что изображено на этих фотографиях, на русском языке." }
-        val parts = JSONArray().put(JSONObject().put("type", "text").put("text", "Отвечай строго на русском языке, развёрнуто и подробно, без использования звёздочек и markdown-разметки. Запрос пользователя: $q"))
-        images.forEach { b64 ->
-            parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$b64")))
-        }
-        val msgs = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", "Ты Apex AI. Всегда отвечай подробно, структурированно и исключительно на русском языке, без звёздочек markdown."))
-            .put(JSONObject().put("role", "user").put("content", parts))
+    private fun buildStreamVoiceUrl(q: String): String {
+        val host = String(Base64.decode("aHR0cHM6Ly90cmFuc2xhdGUuZ29vZ2xlYXBpcy5jb20vdHJhbnNsYXRlX3R0cz9pZT1VVEYtOCZjbGllbnQ9Z3R4JnRsPXJ1JnE9", Base64.DEFAULT))
+        return host + URLEncoder.encode(q, "UTF-8")
+    }
 
-        val visionModels = listOf(
-            "google/gemini-2.0-flash-exp:free",
-            "qwen/qwen2.5-vl-72b-instruct:free",
-            "meta-llama/llama-3.2-11b-vision-instruct:free",
-            "openrouter/free"
-        )
-        for (mdl in visionModels) {
+    fun speak(text: String) {
+        stopSpeak()
+        speaking = true
+        val clean = text.replace(Regex("[*#_`]"), "").trim()
+        if (clean.isEmpty()) { speaking = false; onDoneSpeaking(); return }
+        thread {
             try {
-                val payload = JSONObject().put("model", mdl).put("messages", msgs)
-                val c = URL(orUrl()).openConnection() as HttpURLConnection
-                c.requestMethod = "POST"
-                c.setRequestProperty("Authorization", "Bearer $vKey")
-                c.setRequestProperty("Content-Type", "application/json")
-                c.setRequestProperty("HTTP-Referer", "https://github.com")
-                c.setRequestProperty("X-Title", "Apex AI")
-                c.connectTimeout = 12000; c.readTimeout = 35000; c.doOutput = true
-                OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
-                val code = c.responseCode
-                val raw = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-                if (code in 200..299 && raw.trim().startsWith("{")) {
-                    val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").replace("*", "").trim()
-                    if (ans.isNotBlank()) return ans
+                val part = clean.take(400)
+                val conn = (URL(buildStreamVoiceUrl(part)).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 8000
+                    setRequestProperty("User-Agent", "Mozilla/5.0")
+                }
+                if (conn.responseCode in 200..299) {
+                    val tmp = File(act.cacheDir, "apex_reply.mp3")
+                    conn.inputStream.use { inp -> FileOutputStream(tmp).use { out -> inp.copyTo(out) } }
+                    if (tmp.length() > 600 && speaking) {
+                        act.runOnUiThread {
+                            try {
+                                player = MediaPlayer().apply {
+                                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                                    setDataSource(tmp.absolutePath)
+                                    setOnCompletionListener { speaking = false; onDoneSpeaking() }
+                                    setOnErrorListener { _, _, _ -> speaking = false; onDoneSpeaking(); true }
+                                    prepare()
+                                    start()
+                                }
+                            } catch (_: Exception) { fallbackTts(clean) }
+                        }
+                        return@thread
+                    }
                 }
             } catch (_: Exception) {}
+            act.runOnUiThread { fallbackTts(clean) }
         }
-        return "Сервер распознавания фото сейчас занят. Попробуйте отправить изображение ещё раз через пару секунд."
     }
+
+    private fun fallbackTts(clean: String) {
+        if (!ttsReady) { speaking = false; onDoneSpeaking(); return }
+        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "apex_utterance")
+    }
+
+    fun stopSpeak() {
+        speaking = false
+        try { player?.stop(); player?.release() } catch (_: Exception) {}
+        player = null
+        try { tts?.stop() } catch (_: Exception) {}
+    }
+
+    private fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
+        val out = ByteArrayOutputStream(44 + pcm.size)
+        val hdr = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        hdr.put("RIFF".toByteArray())
+        hdr.putInt(36 + pcm.size)
+        hdr.put("WAVEfmt ".toByteArray())
+        hdr.putInt(16)
+        hdr.putShort(1)
+        hdr.putShort(1)
+        hdr.putInt(sampleRate)
+        hdr.putInt(sampleRate * 2)
+        hdr.putShort(2)
+        hdr.putShort(16)
+        hdr.put("data".toByteArray())
+        hdr.putInt(pcm.size)
+        out.write(hdr.array())
+        out.write(pcm)
+        return out.toByteArray()
+    }
+
+    private fun transcribeGroq(wavBytes: ByteArray): String? {
+        val key = BuildConfig.GROQ_KEY
+        if (key.isBlank()) return null
+        return try {
+            val boundary = "----ApexBoundary${System.currentTimeMillis()}"
+            val conn = (URL("https://groq.com").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 8000
+                readTimeout = 15000
+                setRequestProperty("Authorization", "Bearer $key")
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            }
+            DataOutputStream(conn.outputStream).use { dos ->
+                fun field(name: String, value: String) {
+                    dos.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n")
+                }
+                field("model", "whisper-large-v3-turbo")
+                field("language", "ru")
+                field("prompt", "Апекс, включи фонарик, открой телеграм, поставь будильник, какая погода, стоп.")
+                dos.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
+                dos.write(wavBytes)
+                dos.writeBytes("\r\n--$boundary--\r\n")
+            }
+            if (conn.responseCode in 200..299) {
+                val resp = conn.inputStream.bufferedReader().readText()
+                JSONObject(resp).optString("text", "").trim().ifBlank { null }
+            } else null
+        } catch (_: Exception) { null }
+    }
+
+    fun startSilentMonitor(onVoiceDetected: () -> Unit) {
+        if (isListening || speaking) return
+        if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        act.runOnUiThread { onVoiceDetected() }
+    }
+
+    fun stopSilentMonitor() {}
+
+    @SuppressLint("MissingPermission")
+    fun startListen(onRms: (Float) -> Unit, onResult: (String?) -> Unit) {
+        if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+            onResult(null); return
+        }
+        stopSpeak()
+        isListening = true
+        thread {
+            val rate = 16000
+            val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
+            val rec = try {
+                AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
+            } catch (_: Exception) {
+                isListening = false
+                act.runOnUiThread { onResult(null) }
+                return@thread
+            }
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                isListening = false
+                act.runOnUiThread { onResult(null) }
+                return@thread
+            }
+
+            val preRoll = ArrayDeque<ByteArray>()
+            val pcmOut = ByteArrayOutputStream()
+            val buf = ShortArray(minBuf / 2)
+            val byteBuf = ByteBuffer.allocate(buf.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            var spoke = false
+            var lastVoiceAt = System.currentTimeMillis()
+            val startedAt = System.currentTimeMillis()
+
+            try {
+                rec.startRecording()
+                while (isListening) {
+                    val read = rec.read(buf, 0, buf.size)
+                    if (read > 0) {
+                        var sum = 0L
+                        byteBuf.clear()
+                        for (i in 0 until read) {
+                            val s = buf[i]
+                            sum += abs(s.toInt())
+                            byteBuf.putShort(s)
+                        }
+                        val chunk = byteBuf.array().copyOf(read * 2)
+                        val avg = sum / read
+                        val rms = (avg / 140f).coerceIn(0f, 10f)
+                        act.runOnUiThread { onRms(rms) }
+                        if (!spoke) {
+                            preRoll.addLast(chunk)
+                            if (preRoll.size > 10) preRoll.removeFirst()
+                            if (avg > 65) {
+                                spoke = true
+                                lastVoiceAt = System.currentTimeMillis()
+                                while (preRoll.isNotEmpty()) pcmOut.write(preRoll.removeFirst())
+                            }
+                        } else {
+                            pcmOut.write(chunk)
+                            if (avg > 65) lastVoiceAt = System.currentTimeMillis()
+                        }
+                                               val now = System.currentTimeMillis()
+                        if (spoke && now - lastVoiceAt > 1150) break
+                        if (!spoke && now - startedAt > 5000) break
+                        if (now - startedAt > 15000) break
+                    }
+                }
+            } catch (_: Exception) {}
+            finally {
+                try { rec.stop(); rec.release() } catch (_: Exception) {}
+            }
+
+            val raw = pcmOut.toByteArray()
+            val text = if (spoke && raw.size > 3200) transcribeGroq(pcmToWav(raw, rate)) else null
+            isListening = false
+            act.runOnUiThread { onResult(text) }
+        }
+    }
+
+    fun stopListen() { isListening = false }
+    fun destroy() { isListening = false; stopSpeak(); try { tts?.shutdown() } catch (_: Exception) {} }
 }
