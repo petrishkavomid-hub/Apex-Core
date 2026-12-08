@@ -51,7 +51,7 @@ object AiClient {
         val today = SimpleDateFormat("d MMMM yyyy", Locale("ru", "RU")).format(Date())
 
         var lastErr = "Сервер недоступен"
-        for (mdl in listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b")) {
+        for (mdl in listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "meta-llama/llama-4-scout-17b-16e-instruct")) {
             try {
                 val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", "$SYS_PROMPT Сегодняшняя дата: $today."))
                 val recent = history.takeLast(10)
@@ -64,7 +64,7 @@ object AiClient {
                 c.requestMethod = "POST"
                 c.setRequestProperty("Authorization", "Bearer $key")
                 c.setRequestProperty("Content-Type", "application/json")
-                c.connectTimeout = 10000; c.readTimeout = 25000; c.doOutput = true
+                c.connectTimeout = 20000; c.readTimeout = 30000; c.doOutput = true
                 OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
                 val code = c.responseCode
                 val raw = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -108,7 +108,7 @@ object AiClient {
                 c.setRequestProperty("Content-Type", "application/json")
                 c.setRequestProperty("HTTP-Referer", "https://github.com")
                 c.setRequestProperty("X-Title", "Apex AI")
-                c.connectTimeout = 12000; c.readTimeout = 35000; c.doOutput = true
+                c.connectTimeout = 15000; c.readTimeout = 35000; c.doOutput = true
                 OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
                 val code = c.responseCode
                 val raw = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
