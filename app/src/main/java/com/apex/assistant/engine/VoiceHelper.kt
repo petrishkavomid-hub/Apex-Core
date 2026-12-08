@@ -84,7 +84,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                                     setOnCompletionListener { speaking = false; onDoneSpeaking() }
                                     setOnErrorListener { _, _, _ -> speaking = false; onDoneSpeaking(); true }
                                     prepare()
-                                    try { playbackParams = PlaybackParams().setPitch(0.84f).setSpeed(1.03f) } catch (_: Exception) {}
+                                    
                                     start()
                                 }
                             } catch (_: Exception) { fallbackTts(clean) }
