@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.provider.Settings
+import android.util.Base64
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -22,12 +23,15 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 object UpdateChecker {
-    private const val REPO = "petrishkavomid-hub/Apex-Core"
+    private fun releasesApiUrl(): String {
+        val base = String(Base64.decode("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9yZXBvcy9wZXRyaXNoa2F2b21pZC1odWIvQXBleC1Db3JlL3JlbGVhc2Vz", Base64.DEFAULT))
+        return base
+    }
 
     fun check(act: Activity) {
         thread {
             try {
-                val url = URL("https://github.com")
+                val url = URL(releasesApiUrl())
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "ApexAI")
@@ -42,6 +46,7 @@ object UpdateChecker {
 
                 for (r in 0 until list.length()) {
                     val json = list.getJSONObject(r)
+                    if (json.optBoolean("draft", false)) continue
                     val tag = json.optString("tag_name", "")
                     if (!tag.startsWith("v5.0.")) continue
                     val num = tag.removePrefix("v5.0.").toIntOrNull() ?: continue
@@ -109,6 +114,7 @@ object UpdateChecker {
         thread {
             try {
                 val file = File(act.cacheDir, "apex_update.apk")
+                if (file.exists()) file.delete()
                 val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = true
                     connectTimeout = 15000
