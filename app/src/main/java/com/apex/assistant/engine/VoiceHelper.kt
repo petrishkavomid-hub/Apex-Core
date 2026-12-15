@@ -34,7 +34,8 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     private var ttsReady = false
     private var player: MediaPlayer? = null
     @Volatile private var speaking = false
-    var isListening = false
+    @Volatile private var monitoring = false
+    @Volatile var isListening = false
         private set
 
     init {
@@ -58,40 +59,75 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         return host + URLEncoder.encode(q, "UTF-8")
     }
 
+    private fun whisperUrl(): String {
+        return String(Base64.decode("aHR0cHM6Ly9hcGkuZ3JvcS5jb20vb3BlbmFpL3YxL2F1ZGlvL3RyYW5zY3JpcHRpb25z", Base64.DEFAULT))
+    }
+
     fun speak(text: String) {
         stopSpeak()
+        stopSilentMonitor()
         speaking = true
-        val clean = text.replace(Regex("[*#_`]"), "").trim()
+        val clean = text.replace(Regex("[*#_`\\[\\]]"), "").replace(Regex("\\s+"), " ").trim()
         if (clean.isEmpty()) { speaking = false; onDoneSpeaking(); return }
+
+        if (clean.length > 350 && ttsReady) {
+            fallbackTts(clean)
+            return
+        }
+
         thread {
             try {
-                val part = clean.take(400)
+                val part = clean.take(350)
                 val conn = (URL(buildStreamVoiceUrl(part)).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 8000
+                    connectTimeout = 3500
+                    readTimeout = 6000
                     setRequestProperty("User-Agent", "Mozilla/5.0")
                 }
                 if (conn.responseCode in 200..299) {
-                    val tmp = File(act.cacheDir, "apex_reply.mp3")
+                    val tmp = File(act.cacheDir, "apex_reply_${System.currentTimeMillis()}.mp3")
                     conn.inputStream.use { inp -> FileOutputStream(tmp).use { out -> inp.copyTo(out) } }
                     if (tmp.length() > 600 && speaking) {
                         act.runOnUiThread {
                             try {
                                 player = MediaPlayer().apply {
-                                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                                    setAudioAttributes(
+                                        AudioAttributes.Builder()
+                                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                            .build()
+                                    )
                                     setDataSource(tmp.absolutePath)
-                                    setOnCompletionListener { speaking = false; onDoneSpeaking() }
-                                    setOnErrorListener { _, _, _ -> speaking = false; onDoneSpeaking(); true }
+                                    setOnCompletionListener {
+                                        it.release()
+                                        player = null
+                                        tmp.delete()
+                                        speaking = false
+                                        onDoneSpeaking()
+                                    }
+                                    setOnErrorListener { mp, _, _ ->
+                                        mp.release()
+                                        player = null
+                                        tmp.delete()
+                                        fallbackTts(clean)
+                                        true
+                                    }
                                     prepare()
                                     start()
                                 }
-                            } catch (_: Exception) { fallbackTts(clean) }
+                            } catch (e: Exception) {
+                                tmp.delete()
+                                fallbackTts(clean)
+                            }
                         }
                         return@thread
+                    } else {
+                        tmp.delete()
                     }
                 }
-            } catch (_: Exception) {}
-            act.runOnUiThread { fallbackTts(clean) }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            act.runOnUiThread { if (speaking) fallbackTts(clean) }
         }
     }
 
@@ -102,12 +138,20 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
 
     fun stopSpeak() {
         speaking = false
-        try { player?.stop(); player?.release() } catch (_: Exception) {}
+        try {
+            player?.stop()
+            player?.release()
+        } catch (e: Exception) {
+            // ignore
+        }
         player = null
-        try { tts?.stop() } catch (_: Exception) {}
+        try {
+            tts?.stop()
+        } catch (e: Exception) {
+            // ignore
+        }
     }
-
-    private fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
+        private fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
         val out = ByteArrayOutputStream(44 + pcm.size)
         val hdr = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         hdr.put("RIFF".toByteArray())
@@ -128,15 +172,15 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     }
 
     private fun transcribeGroq(wavBytes: ByteArray): String? {
-        val key = BuildConfig.GROQ_KEY
+        val key = BuildConfig.GROQ_KEY.trim()
         if (key.isBlank()) return null
         return try {
             val boundary = "----ApexBoundary${System.currentTimeMillis()}"
-            val conn = (URL("https://groq.com").openConnection() as HttpURLConnection).apply {
+            val conn = (URL(whisperUrl()).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 8000
-                readTimeout = 15000
+                connectTimeout = 7000
+                readTimeout = 14000
                 setRequestProperty("Authorization", "Bearer $key")
                 setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             }
@@ -155,31 +199,92 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                 val resp = conn.inputStream.bufferedReader().readText()
                 JSONObject(resp).optString("text", "").trim().ifBlank { null }
             } else null
-        } catch (_: Exception) { null }
+        } catch (e: Exception) {
+            null
+        }
     }
 
+    @SuppressLint("MissingPermission")
     fun startSilentMonitor(onVoiceDetected: () -> Unit) {
-        if (isListening || speaking) return
-        if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        act.runOnUiThread { onVoiceDetected() }
+        if (isListening || speaking || monitoring) return
+        if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+            return
+        }
+        monitoring = true
+        thread {
+            val rate = 16000
+            val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
+            val rec = try {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
+            } catch (e: Exception) {
+                monitoring = false
+                return@thread
+            }
+
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                monitoring = false
+                return@thread
+            }
+
+            val buf = ShortArray(minBuf / 2)
+            var loudFrames = 0
+            try {
+                rec.startRecording()
+                while (monitoring && !isListening && !speaking) {
+                    val read = rec.read(buf, 0, buf.size)
+                    if (read > 0) {
+                        var sum = 0L
+                        for (i in 0 until read) sum += abs(buf[i].toInt())
+                        val avg = sum / read
+                        if (avg > 170) {
+                            loudFrames++
+                            if (loudFrames >= 2) {
+                                monitoring = false
+                                rec.stop()
+                                rec.release()
+                                act.runOnUiThread { onVoiceDetected() }
+                                return@thread
+                            }
+                        } else {
+                            loudFrames = 0
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                // ignore
+            } finally {
+                monitoring = false
+                try {
+                    rec.stop()
+                    rec.release()
+                } catch (e: Exception) {
+                    // ignore
+                }
+            }
+        }
     }
 
-    fun stopSilentMonitor() {}
+    fun stopSilentMonitor() {
+        monitoring = false
+    }
 
     @SuppressLint("MissingPermission")
     fun startListen(onRms: (Float) -> Unit, onResult: (String?) -> Unit) {
         if (ContextCompat.checkSelfPermission(act, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-            onResult(null); return
+            onResult(null)
+            return
         }
         stopSpeak()
+        stopSilentMonitor()
         isListening = true
         thread {
             val rate = 16000
             val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
             val rec = try {
-                AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
-            } catch (_: Exception) {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
+            } catch (e: Exception) {
                 isListening = false
                 act.runOnUiThread { onResult(null) }
                 return@thread
@@ -216,34 +321,53 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                         act.runOnUiThread { onRms(rms) }
                         if (!spoke) {
                             preRoll.addLast(chunk)
-                            if (preRoll.size > 10) preRoll.removeFirst()
-                            if (avg > 65) {
+                            if (preRoll.size > 12) preRoll.removeFirst()
+                            if (avg > 120) {
                                 spoke = true
                                 lastVoiceAt = System.currentTimeMillis()
                                 while (preRoll.isNotEmpty()) pcmOut.write(preRoll.removeFirst())
                             }
                         } else {
                             pcmOut.write(chunk)
-                            if (avg > 65) lastVoiceAt = System.currentTimeMillis()
+                            if (avg > 100) lastVoiceAt = System.currentTimeMillis()
                         }
-                                               val now = System.currentTimeMillis()
-                        if (spoke && now - lastVoiceAt > 1150) break
-                        if (!spoke && now - startedAt > 5000) break
+                        val now = System.currentTimeMillis()
+                        if (spoke && now - lastVoiceAt > 1000) break
+                        if (!spoke && now - startedAt > 4500) break
                         if (now - startedAt > 15000) break
                     }
                 }
-            } catch (_: Exception) {}
-            finally {
-                try { rec.stop(); rec.release() } catch (_: Exception) {}
+            } catch (e: Exception) {
+                // ignore
+            } finally {
+                try {
+                    rec.stop()
+                    rec.release()
+                } catch (e: Exception) {
+                    // ignore
+                }
             }
 
             val raw = pcmOut.toByteArray()
-            val text = if (spoke && raw.size > 3200) transcribeGroq(pcmToWav(raw, rate)) else null
+            val text = if (spoke && raw.size > 4000) transcribeGroq(pcmToWav(raw, rate)) else null
             isListening = false
             act.runOnUiThread { onResult(text) }
         }
     }
 
-    fun stopListen() { isListening = false }
-    fun destroy() { isListening = false; stopSpeak(); try { tts?.shutdown() } catch (_: Exception) {} }
+    fun stopListen() {
+        isListening = false
+        stopSilentMonitor()
+    }
+
+    fun destroy() {
+        isListening = false
+        stopSilentMonitor()
+        stopSpeak()
+        try {
+            tts?.shutdown()
+        } catch (e: Exception) {
+            // ignore
+        }
+    }
 }
