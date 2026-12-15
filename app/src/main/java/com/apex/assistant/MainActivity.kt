@@ -394,5 +394,63 @@ class MainActivity : AppCompatActivity() {
             }
         )
     }
+    private fun send(voiceText: String? = null) {
+        val txt = (voiceText ?: input.text.toString()).trim()
+        val imgs = pendingImgs.toList()
+        if (txt.isEmpty() && imgs.isEmpty()) return
+        val u = getSharedPreferences("apex_prefs", Context.MODE_PRIVATE).getString("tg_user", "") ?: ""
+        if (u.isBlank()) { showSubGate(false); return }
+        if (voiceText == null) input.setText("")
+        pendingImgs.clear(); photoChip.visibility = View.GONE
+        if (hero.visibility == View.VISIBLE) {
+            hero.animate().alpha(0f).setDuration(160).withEndAction { hero.visibility = View.GONE; scroll.visibility = View.VISIBLE }.start()
+        }
+        val tag = when {
+            imgs.size == 1 -> "[Изображение] $txt".trim()
+            imgs.size > 1 -> "[Фото: ${imgs.size}] $txt".trim()
+            else -> txt
+        }
+        ChatBubbles.addUser(this, chatBox, scroll, tag)
+        msgs.add("user" to txt.ifBlank { "Опиши изображения" }); saveChat()
+        val think = ChatBubbles.addThinking(this, chatBox, scroll)
+        val snap = msgs.toList()
+
+        if (voiceText != null && continuousVoice) {
+            startWakeMonitor()
+        }
+
+        thread {
+            val local = if (imgs.isEmpty()) DeviceCommands.tryExecute(this, txt) else null
+            val reply = local ?: AiClient.ask(snap, imgs)
+            runOnUiThread {
+                chatBox.removeView(think); msgs.add("assistant" to reply)
+                ChatBubbles.addBot(this, chatBox, scroll, reply) { btn -> handleSpeak(reply, btn) }
+                saveChat()
+                if (voiceText != null || autoSpeak) voice.speak(reply)
+            }
+        }
+    }
+
+    private fun saveChat() {
+        if (msgs.isEmpty()) return
+        val prefs = getSharedPreferences("apex_chats", Context.MODE_PRIVATE)
+        val all = JSONObject(prefs.getString("data", "{}") ?: "{}")
+        val arr = JSONArray().apply { msgs.forEach { (r, t) -> put(JSONObject().put("r", r).put("t", t)) } }
+        all.put(chatId, JSONObject().put("title", msgs.first().second.take(32)).put("msgs", arr))
+        prefs.edit().putString("data", all.toString()).apply(); side.refreshHistory()
+    }
+
+    override fun onPause() {
+        voice.stopSilentMonitor()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (continuousVoice && !voice.isListening) startWakeMonitor()
+    }
+
+    override fun onDestroy() { voice.destroy(); super.onDestroy() }
+}
 
     
