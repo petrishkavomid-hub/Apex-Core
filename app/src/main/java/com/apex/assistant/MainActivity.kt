@@ -152,7 +152,8 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { pendingImgs.clear(); photoChip.visibility = View.GONE }
         }
         photoChip.addView(photoTxt); photoChip.addView(rmPhoto)
-                val cap = LiquidCapsuleLayout(this).apply {
+
+        val cap = LiquidCapsuleLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(4), dp(12), dp(12)) }
         }
         val capIn = LinearLayout(this).apply {
@@ -182,8 +183,7 @@ class MainActivity : AppCompatActivity() {
         }
         capIn.addView(addBtn); capIn.addView(input); capIn.addView(micBtn); capIn.addView(sendBtn); cap.addView(capIn)
         col.addView(top); col.addView(center); col.addView(photoChip); col.addView(cap); frame.addView(col)
-
-        side = SideDrawer(this,
+                side = SideDrawer(this,
             onPickAvatar = { pickAvatar.launch("image/*") },
             onNewChat = { resetChat() },
             onLoadChat = { id, list -> loadChat(id, list) },
@@ -226,8 +226,9 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }, 1580)
         side.refreshHistory()
-        }
-            private fun checkSub() {
+    }
+
+    private fun checkSub() {
         val prefs = getSharedPreferences("apex_prefs", Context.MODE_PRIVATE)
         val u = prefs.getString("tg_user", "") ?: ""
         if (u.isBlank()) { showSubGate(false); return }
@@ -385,9 +386,7 @@ class MainActivity : AppCompatActivity() {
         val think = ChatBubbles.addThinking(this, chatBox, scroll)
         val snap = msgs.toList()
         thread {
-            val (ok, _) = TelegramGate.checkSubscription(u)
-            if (!ok) { runOnUiThread { chatBox.removeView(think); showSubGate(true) }; return@thread }
-            val local = if (imgs.isEmpty()) DeviceCommands.tryExecute(this, txt) else null
+                        val local = if (imgs.isEmpty()) DeviceCommands.tryExecute(this, txt) else null
             val reply = local ?: AiClient.ask(snap, imgs)
             runOnUiThread {
                 chatBox.removeView(think); msgs.add("assistant" to reply)
@@ -408,6 +407,15 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString("data", all.toString()).apply(); side.refreshHistory()
     }
 
+    override fun onPause() {
+        voice.stopSilentMonitor()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (continuousVoice && !voice.isListening) startWakeMonitor()
+    }
+
     override fun onDestroy() { voice.destroy(); super.onDestroy() }
 }
-
