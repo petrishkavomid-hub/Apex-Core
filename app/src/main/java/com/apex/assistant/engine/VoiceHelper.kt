@@ -35,9 +35,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     init {
         tts = TextToSpeech(act) { st ->
             if (st == TextToSpeech.SUCCESS) {
-                val ru = Locale("ru", "RU")
-                tts?.language = ru
-                // Ищем глубокий мужской нейросетевой голос (стиль Джарвиса)
+                tts?.language = Locale("ru", "RU")
                 val maleVoice = tts?.voices?.firstOrNull { v ->
                     v.locale.language == "ru" &&
                         (v.name.contains("ruf", true) || v.name.contains("rud", true) || v.name.contains("male", true)) &&
@@ -46,9 +44,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                     v.locale.language == "ru" &&
                         (v.name.contains("ruf", true) || v.name.contains("rud", true) || v.name.contains("male", true))
                 }
-                if (maleVoice != null) {
-                    tts?.voice = maleVoice
-                }
+                if (maleVoice != null) tts?.voice = maleVoice
                 tts?.setPitch(0.76f)
                 tts?.setSpeechRate(0.97f)
                 ttsReady = true
@@ -68,12 +64,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     fun speak(text: String) {
         stopSpeak()
         val clean = text.replace(Regex("[*#_`\\[\\]]"), "").replace(Regex("\\s+"), " ").trim()
-        if (clean.isEmpty()) {
-            speaking = false
-            onDoneSpeaking()
-            return
-        }
-        if (!ttsReady) {
+        if (clean.isEmpty() || !ttsReady) {
             speaking = false
             onDoneSpeaking()
             return
@@ -84,11 +75,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
 
     fun stopSpeak() {
         speaking = false
-        try {
-            tts?.stop()
-        } catch (e: Exception) {
-            // ignore
-        }
+        try { tts?.stop() } catch (_: Exception) {}
     }
         private fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
         val out = ByteArrayOutputStream(44 + pcm.size)
@@ -160,12 +147,10 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                 monitoring = false
                 return@thread
             }
-
             if (rec.state != AudioRecord.STATE_INITIALIZED) {
                 monitoring = false
                 return@thread
             }
-
             val buf = ShortArray(minBuf / 2)
             var loudFrames = 0
             try {
@@ -175,8 +160,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                     if (read > 0) {
                         var sum = 0L
                         for (i in 0 until read) sum += abs(buf[i].toInt())
-                        val avg = sum / read
-                        if (avg > 150) {
+                        if (sum / read > 150) {
                             loudFrames++
                             if (loudFrames >= 2) {
                                 monitoring = false
@@ -185,9 +169,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                                 act.runOnUiThread { onVoiceDetected() }
                                 return@thread
                             }
-                        } else {
-                            loudFrames = 0
-                        }
+                        } else loudFrames = 0
                     }
                 }
             } catch (e: Exception) {
@@ -203,8 +185,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             }
         }
     }
-
-    fun stopSilentMonitor() {
+        fun stopSilentMonitor() {
         monitoring = false
     }
 
@@ -255,8 +236,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                         }
                         val chunk = byteBuf.array().copyOf(read * 2)
                         val avg = sum / read
-                        val rms = (avg / 140f).coerceIn(0f, 10f)
-                        act.runOnUiThread { onRms(rms) }
+                        act.runOnUiThread { onRms((avg / 140f).coerceIn(0f, 10f)) }
                         if (!spoke) {
                             preRoll.addLast(chunk)
                             if (preRoll.size > 15) preRoll.removeFirst()
