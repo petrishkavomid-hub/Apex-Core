@@ -57,41 +57,36 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     }
 
     private fun tryCloneVoice(clean: String): File? {
-        val spaces = listOf(
-            String(Base64.decode("aHR0cHM6Ly9jb3F1aS14dHRzLmhmLnNwYWNl", Base64.DEFAULT)),
-            String(Base64.decode("aHR0cHM6Ly9maXNoYXVkaW8tZmlzaC1zcGVlY2gtMS5oZi5zcGFjZQ==", Base64.DEFAULT))
-        )
-        for (base in spaces) {
-            try {
-                val payload = JSONObject().put("data", JSONArray().apply {
-                    put(clean); put("ru")
-                    put(JSONObject().put("path", refVoiceUrl))
-                    put(JSONObject().put("path", refVoiceUrl))
-                    put(true); put(false); put(false); put(true)
-                }).toString()
-                val callConn = (URL("$base/call/predict").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; doOutput = true; connectTimeout = 4000; readTimeout = 6000
-                    setRequestProperty("Content-Type", "application/json")
-                }
-                DataOutputStream(callConn.outputStream).use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                if (callConn.responseCode !in 200..299) continue
-                val eventId = JSONObject(callConn.inputStream.bufferedReader().readText()).optString("event_id", "")
-                if (eventId.isBlank()) continue
-                val resConn = (URL("$base/call/predict/$eventId").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000; readTimeout = 14000
-                }
-                if (resConn.responseCode !in 200..299) continue
-                val sse = resConn.inputStream.bufferedReader().readText()
-                val audioUrl = Regex("\"url\"\\s*:\\s*\"(https?://[^\"]+)\"").find(sse)?.groupValues?.get(1) ?: continue
-                val dl = (URL(audioUrl).openConnection() as HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 8000 }
-                if (dl.responseCode in 200..299) {
-                    val outFile = File(act.cacheDir, "apex_clone.wav")
-                    dl.inputStream.use { inp -> FileOutputStream(outFile).use { out -> inp.copyTo(out) } }
-                    if (outFile.length() > 1200) return outFile
-                }
-            } catch (_: Exception) {}
-        }
-        return null
+        return try {
+            val base = String(Base64.decode("aHR0cHM6Ly90b255YXNzaS12b2ljZS1jbG9uZS5oZi5zcGFjZQ==", Base64.DEFAULT))
+            val payload = JSONObject().put("data", JSONArray().apply {
+                put(clean)
+                put(JSONObject().put("path", refVoiceUrl).put("meta", JSONObject().put("_type", "gradio.FileData")))
+            }).toString()
+            val callConn = (URL("$base/gradio_api/call/predict").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 4000; readTimeout = 6000
+                setRequestProperty("Content-Type", "application/json")
+            }
+            DataOutputStream(callConn.outputStream).use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            if (callConn.responseCode !in 200..299) return null
+            val eventId = JSONObject(callConn.inputStream.bufferedReader().readText()).optString("event_id", "")
+            if (eventId.isBlank()) return null
+
+            val resConn = (URL("$base/gradio_api/call/predict/$eventId").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000; readTimeout = 10000
+            }
+            if (resConn.responseCode !in 200..299) return null
+            val sse = resConn.inputStream.bufferedReader().readText()
+            val audioUrl = Regex("\"url\"\\s*:\\s*\"(https?://[^\"]+)\"").find(sse)?.groupValues?.get(1) ?: return null
+
+            val dl = (URL(audioUrl).openConnection() as HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 8000 }
+            if (dl.responseCode in 200..299) {
+                val outFile = File(act.cacheDir, "apex_clone.wav")
+                dl.inputStream.use { inp -> FileOutputStream(outFile).use { out -> inp.copyTo(out) } }
+                if (outFile.length() > 1200) return outFile
+            }
+            null
+        } catch (_: Exception) { null }
     }
     private fun buildStreamVoiceUrl(q: String): String {
         val host = String(Base64.decode("aHR0cHM6Ly90cmFuc2xhdGUuZ29vZ2xlYXBpcy5jb20vdHJhbnNsYXRlX3R0cz9pZT1VVEYtOCZjbGllbnQ9Z3R4JnRsPXJ1JnE9", Base64.DEFAULT))
