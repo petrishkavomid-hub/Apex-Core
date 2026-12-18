@@ -47,8 +47,8 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
           VISION_KEY: ${{ secrets.VISION_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v5.0.${{ github.run_number }}
           files: app/build/outputs/apk/debug/app-debug.apk
-          
