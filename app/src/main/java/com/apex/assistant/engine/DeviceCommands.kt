@@ -7,6 +7,7 @@ import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
+import java.util.Calendar
 
 object DeviceCommands {
     private var torchOn = false
@@ -27,20 +28,24 @@ object DeviceCommands {
             } catch (_: Exception) { "Не удалось переключить фонарик." }
         }
 
-        if (q.contains("будильник")) {
-            val m = Regex("(\\d{1,2})[:.\\s-](\\d{2})").find(q)
-            if (m != null) {
-                val h = m.groupValues.getOrNull(1)?.toIntOrNull() ?: 8
-                val min = m.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
-                return try {
-                    ctx.startActivity(Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                        putExtra(AlarmClock.EXTRA_HOUR, h)
-                        putExtra(AlarmClock.EXTRA_MINUTES, min)
-                        putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    })
-                    "Ставлю будильник на %02d:%02d.".format(h, min)
-                } catch (_: Exception) { "Не удалось открыть часы." }
+        if (q.contains("будильник") || q.contains("разбуди")) {
+            val relMin = Regex("через\\s+(\\d{1,3})\\s*мин").find(q)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (relMin != null && relMin > 0) {
+                val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, relMin) }
+                val h = cal.get(Calendar.HOUR_OF_DAY)
+                val min = cal.get(Calendar.MINUTE)
+                return setAlarmIntent(ctx, h, min)
+            }
+            val hm = Regex("(\\d{1,2})[:.\\s-](\\d{2})").find(q)
+            if (hm != null) {
+                val h = hm.groupValues[1].toIntOrNull()?.coerceIn(0, 23) ?: 8
+                val min = hm.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
+                return setAlarmIntent(ctx, h, min)
+            }
+            val hourOnly = Regex("(?:на|в|во)\\s+(\\d{1,2})(?:\\s|$)").find(q)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (hourOnly != null && hourOnly in 0..23) {
+                val h = if (q.contains("вечер") && hourOnly < 12) hourOnly + 12 else hourOnly
+                return setAlarmIntent(ctx, h, 0)
             }
         }
 
@@ -120,5 +125,17 @@ object DeviceCommands {
             }
         }
         return null
+    }
+
+    private fun setAlarmIntent(ctx: Context, h: Int, min: Int): String {
+        return try {
+            ctx.startActivity(Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, h)
+                putExtra(AlarmClock.EXTRA_MINUTES, min)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            "Принято, ставлю будильник на %02d:%02d.".format(h, min)
+        } catch (_: Exception) { "Не удалось открыть часы." }
     }
 }
