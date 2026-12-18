@@ -1,3 +1,97 @@
+package com.apex.assistant.engine
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.apex.assistant.BuildConfig
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import kotlin.concurrent.thread
+import kotlin.math.abs
+
+class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> Unit) {
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var player: MediaPlayer? = null
+    @Volatile private var speaking = false
+    var isListening = false
+        private set
+
+    init {
+        tts = TextToSpeech(act) { st ->
+            if (st == TextToSpeech.SUCCESS) {
+                tts?.language = Locale("ru", "RU")
+                tts?.setPitch(0.82f)
+                tts?.setSpeechRate(0.95f)
+                ttsReady = true
+            }
+        }
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) { speaking = true }
+            override fun onDone(id: String?) { speaking = false; onDoneSpeaking() }
+            override fun onError(id: String?) { speaking = false; onDoneSpeaking() }
+        })
+    }
+
+    private fun tryCloneVoice(clean: String): File? {
+        return try {
+            val hf = BuildConfig.HF_TOKEN.trim()
+            val base = String(Base64.decode("aHR0cHM6Ly9zZXJnZWV2LXRlY2gtYXBleC12b2ljZS5oZi5zcGFjZQ==", Base64.DEFAULT))
+            val payload = JSONObject().put("data", JSONArray().put(clean)).toString()
+            val callConn = (URL("$base/gradio_api/call/predict").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 8000; readTimeout = 15000
+                setRequestProperty("Content-Type", "application/json")
+                if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
+            }
+            DataOutputStream(callConn.outputStream).use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            if (callConn.responseCode !in 200..299) return null
+            val eventId = JSONObject(callConn.inputStream.bufferedReader().readText()).optString("event_id", "")
+            if (eventId.isBlank()) return null
+
+            val resConn = (URL("$base/gradio_api/call/predict/$eventId").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000; readTimeout = 45000
+                if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
+            }
+            if (resConn.responseCode !in 200..299) return null
+            val sse = resConn.inputStream.bufferedReader().readText()
+            var audioUrl = Regex("\"url\"\\s*:\\s*\"(https?://[^\"]+)\"").find(sse)?.groupValues?.get(1)
+            if (audioUrl == null) {
+                val relPath = Regex("\"path\"\\s*:\\s*\"([^\"]+)\"").find(sse)?.groupValues?.get(1) ?: return null
+                audioUrl = "$base/gradio_api/file=$relPath"
+            }
+
+            val dl = (URL(audioUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000; readTimeout = 15000
+                if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
+            }
+            if (dl.responseCode in 200..299) {
+                val outFile = File(act.cacheDir, "apex_clone.wav")
+                dl.inputStream.use { inp -> FileOutputStream(outFile).use { out -> inp.copyTo(out) } }
+                if (outFile.length() > 1200) return outFile
+            }
+            null
+        } catch (_: Exception) { null }
+    }
     fun speak(text: String) {
         stopSpeak()
         speaking = true
