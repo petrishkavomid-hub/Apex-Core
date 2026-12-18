@@ -29,25 +29,27 @@ object AiClient {
 
         val key = BuildConfig.GROQ_KEY.trim()
         if (key.isNotBlank()) {
-            for (mdl in listOf("llama-3.1-8b-instant", "llama-3.3-70b-versatile")) {
-                try {
-                    val payload = JSONObject().put("model", mdl).put("messages", msgs)
-                    val c = URL(groqUrl()).openConnection() as HttpURLConnection
-                    c.requestMethod = "POST"
-                    c.setRequestProperty("Authorization", "Bearer $key")
-                    c.setRequestProperty("Content-Type", "application/json")
-                    c.connectTimeout = 5000
-                    c.readTimeout = 12000
-                    c.doOutput = true
-                    OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
-                    if (c.responseCode in 200..299) {
-                        val raw = c.inputStream.bufferedReader().use { it.readText() }
-                        val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").replace("*", "").trim()
-                        if (ans.isNotBlank()) return ans
-                    }
-                } catch (e: Exception) {
-                    // next model
+            repeat(2) { attempt ->
+                for (mdl in listOf("llama-3.1-8b-instant", "llama-3.3-70b-versatile")) {
+                    try {
+                        val payload = JSONObject().put("model", mdl).put("messages", msgs)
+                        val c = URL(groqUrl()).openConnection() as HttpURLConnection
+                        c.requestMethod = "POST"
+                        c.setRequestProperty("Authorization", "Bearer $key")
+                        c.setRequestProperty("Content-Type", "application/json")
+                        c.setRequestProperty("Connection", "close")
+                        c.connectTimeout = 4500
+                        c.readTimeout = 10000
+                        c.doOutput = true
+                        OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
+                        if (c.responseCode in 200..299) {
+                            val raw = c.inputStream.bufferedReader().use { it.readText() }
+                            val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").replace("*", "").trim()
+                            if (ans.isNotBlank()) return ans
+                        }
+                    } catch (_: Exception) {}
                 }
+                if (attempt == 0) try { Thread.sleep(350) } catch (_: Exception) {}
             }
         }
 
@@ -61,8 +63,9 @@ object AiClient {
                 c.setRequestProperty("Content-Type", "application/json")
                 c.setRequestProperty("HTTP-Referer", refUrl())
                 c.setRequestProperty("X-Title", "Apex AI")
-                c.connectTimeout = 6000
-                c.readTimeout = 15000
+                c.setRequestProperty("Connection", "close")
+                c.connectTimeout = 5000
+                c.readTimeout = 12000
                 c.doOutput = true
                 OutputStreamWriter(c.outputStream).use { it.write(payload.toString()) }
                 if (c.responseCode in 200..299) {
@@ -70,9 +73,7 @@ object AiClient {
                     val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").replace("*", "").trim()
                     if (ans.isNotBlank()) return ans
                 }
-            } catch (e: Exception) {
-                // fallback failed
-            }
+            } catch (_: Exception) {}
         }
         return "Сервер временно недоступен. Проверьте подключение к сети."
     }
@@ -100,6 +101,7 @@ object AiClient {
                     c.requestMethod = "POST"
                     c.setRequestProperty("Authorization", "Bearer $gKey")
                     c.setRequestProperty("Content-Type", "application/json")
+                    c.setRequestProperty("Connection", "close")
                     c.connectTimeout = 5000
                     c.readTimeout = 15000
                     c.doOutput = true
@@ -109,9 +111,7 @@ object AiClient {
                         val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").replace("*", "").trim()
                         if (ans.isNotBlank()) return ans
                     }
-                } catch (e: Exception) {
-                    // next model
-                }
+                } catch (_: Exception) {}
             }
         }
 
@@ -131,6 +131,7 @@ object AiClient {
                     c.setRequestProperty("Content-Type", "application/json")
                     c.setRequestProperty("HTTP-Referer", refUrl())
                     c.setRequestProperty("X-Title", "Apex AI")
+                    c.setRequestProperty("Connection", "close")
                     c.connectTimeout = 6000
                     c.readTimeout = 18000
                     c.doOutput = true
@@ -141,9 +142,7 @@ object AiClient {
                         val ans = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").replace("*", "").trim()
                         if (ans.isNotBlank()) return ans
                     }
-                } catch (e: Exception) {
-                    // next model
-                }
+                } catch (_: Exception) {}
             }
         }
         return "Сервер распознавания фото сейчас занят. Попробуйте отправить изображение ещё раз через пару секунд."
