@@ -32,14 +32,18 @@ object DeviceCommands {
             val relMin = Regex("через\\s+(\\d{1,3})\\s*мин").find(q)?.groupValues?.getOrNull(1)?.toIntOrNull()
             if (relMin != null && relMin > 0) {
                 val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, relMin) }
-                val h = cal.get(Calendar.HOUR_OF_DAY)
-                val min = cal.get(Calendar.MINUTE)
-                return setAlarmIntent(ctx, h, min)
+                return setAlarmIntent(ctx, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
             }
             val hm = Regex("(\\d{1,2})[:.\\s-](\\d{2})").find(q)
             if (hm != null) {
                 val h = hm.groupValues[1].toIntOrNull()?.coerceIn(0, 23) ?: 8
                 val min = hm.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
+                return setAlarmIntent(ctx, h, min)
+            }
+            val compact = Regex("(?:на|в|во)\\s+(\\d{3,4})(?:\\s|$)").find(q)?.groupValues?.getOrNull(1)
+            if (compact != null) {
+                val h = compact.dropLast(2).toIntOrNull()?.coerceIn(0, 23) ?: 8
+                val min = compact.takeLast(2).toIntOrNull()?.coerceIn(0, 59) ?: 0
                 return setAlarmIntent(ctx, h, min)
             }
             val hourOnly = Regex("(?:на|в|во)\\s+(\\d{1,2})(?:\\s|$)").find(q)?.groupValues?.getOrNull(1)?.toIntOrNull()
@@ -50,8 +54,7 @@ object DeviceCommands {
         }
 
         if (q.contains("таймер")) {
-            val m = Regex("(\\d{1,3})").find(q)
-            val num = m?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val num = Regex("(\\d{1,3})").find(q)?.groupValues?.getOrNull(1)?.toIntOrNull()
             if (num != null && num > 0) {
                 val sec = if (q.contains("сек")) num else num * 60
                 return try {
@@ -66,19 +69,12 @@ object DeviceCommands {
         }
 
         if (q.startsWith("открой ") || q.startsWith("запусти ") || q.startsWith("включи ")) {
-            val target = q.removePrefix("открой ")
-                .removePrefix("запусти ")
-                .removePrefix("включи ")
-                .trim()
-
+            val target = q.removePrefix("открой ").removePrefix("запусти ").removePrefix("включи ").trim()
             if (target in listOf("телеграм", "телеграмм", "телегу", "тг", "telegram")) {
                 val tgPackages = listOf(
-                    "org.telegram.messenger",
-                    "org.telegram.messenger.web",
-                    "org.thunderdog.challegram",
-                    "uz.unnarsx.cherrygram",
-                    "com.radolyn.ayugram",
-                    "org.forkgram.messenger"
+                    "org.telegram.messenger", "org.telegram.messenger.web",
+                    "org.thunderdog.challegram", "uz.unnarsx.cherrygram",
+                    "com.radolyn.ayugram", "org.forkgram.messenger"
                 )
                 val pm = ctx.packageManager
                 for (pkg in tgPackages) {
@@ -94,9 +90,7 @@ object DeviceCommands {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     })
                     "Открываю Telegram."
-                } catch (_: Exception) {
-                    "Telegram не установлен на устройстве."
-                }
+                } catch (_: Exception) { "Telegram не установлен на устройстве." }
             }
 
             val aliases = mapOf(
