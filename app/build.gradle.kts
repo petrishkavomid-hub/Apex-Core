@@ -18,6 +18,7 @@ android {
         buildConfigField("String", "TG_BOT_TOKEN", "\"${System.getenv("TG_BOT_TOKEN") ?: ""}\"")
         buildConfigField("String", "GROQ_KEY", "\"${System.getenv("GROQ_KEY") ?: ""}\"")
         buildConfigField("String", "VISION_KEY", "\"${System.getenv("VISION_KEY") ?: ""}\"")
+        buildConfigField("String", "HF_TOKEN", "\"${System.getenv("HF_TOKEN") ?: ""}\"")
     }
 
     buildFeatures { buildConfig = true }
