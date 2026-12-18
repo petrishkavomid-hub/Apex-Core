@@ -23,7 +23,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
@@ -58,6 +57,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
 
     private fun tryCloneVoice(clean: String): File? {
         return try {
+            val hf = BuildConfig.HF_TOKEN.trim()
             val base = String(Base64.decode("aHR0cHM6Ly90b255YXNzaS12b2ljZS1jbG9uZS5oZi5zcGFjZQ==", Base64.DEFAULT))
             val payload = JSONObject().put("data", JSONArray().apply {
                 put(clean)
@@ -66,6 +66,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             val callConn = (URL("$base/gradio_api/call/predict").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"; doOutput = true; connectTimeout = 4000; readTimeout = 6000
                 setRequestProperty("Content-Type", "application/json")
+                if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
             }
             DataOutputStream(callConn.outputStream).use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             if (callConn.responseCode !in 200..299) return null
@@ -74,12 +75,16 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
 
             val resConn = (URL("$base/gradio_api/call/predict/$eventId").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 4000; readTimeout = 10000
+                if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
             }
             if (resConn.responseCode !in 200..299) return null
             val sse = resConn.inputStream.bufferedReader().readText()
             val audioUrl = Regex("\"url\"\\s*:\\s*\"(https?://[^\"]+)\"").find(sse)?.groupValues?.get(1) ?: return null
 
-            val dl = (URL(audioUrl).openConnection() as HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 8000 }
+            val dl = (URL(audioUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000; readTimeout = 8000
+                if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
+            }
             if (dl.responseCode in 200..299) {
                 val outFile = File(act.cacheDir, "apex_clone.wav")
                 dl.inputStream.use { inp -> FileOutputStream(outFile).use { out -> inp.copyTo(out) } }
@@ -88,11 +93,6 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             null
         } catch (_: Exception) { null }
     }
-    private fun buildStreamVoiceUrl(q: String): String {
-        val host = String(Base64.decode("aHR0cHM6Ly90cmFuc2xhdGUuZ29vZ2xlYXBpcy5jb20vdHJhbnNsYXRlX3R0cz9pZT1VVEYtOCZjbGllbnQ9Z3R4JnRsPXJ1JnE9", Base64.DEFAULT))
-        return host + URLEncoder.encode(q, "UTF-8")
-    }
-
     fun speak(text: String) {
         stopSpeak()
         speaking = true
@@ -101,17 +101,10 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
         thread {
             val part = clean.take(360)
             val cloned = tryCloneVoice(part)
-            if (cloned != null && speaking) { playAudioFile(cloned, clean); return@thread }
-            try {
-                val conn = (URL(buildStreamVoiceUrl(part)).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000; readTimeout = 8000; setRequestProperty("User-Agent", "Mozilla/5.0")
-                }
-                if (conn.responseCode in 200..299) {
-                    val tmp = File(act.cacheDir, "apex_reply.mp3")
-                    conn.inputStream.use { inp -> FileOutputStream(tmp).use { out -> inp.copyTo(out) } }
-                    if (tmp.length() > 600 && speaking) { playAudioFile(tmp, clean); return@thread }
-                }
-            } catch (_: Exception) {}
+            if (cloned != null && speaking) {
+                playAudioFile(cloned, clean)
+                return@thread
+            }
             act.runOnUiThread { fallbackTts(clean) }
         }
     }
@@ -124,7 +117,8 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
                     setDataSource(file.absolutePath)
                     setOnCompletionListener { speaking = false; onDoneSpeaking() }
                     setOnErrorListener { _, _, _ -> speaking = false; onDoneSpeaking(); true }
-                    prepare(); start()
+                    prepare()
+                    start()
                 }
             } catch (_: Exception) { fallbackTts(cleanFallback) }
         }
@@ -166,7 +160,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             DataOutputStream(conn.outputStream).use { dos ->
                 fun field(name: String, value: String) { dos.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n") }
                 field("model", "whisper-large-v3-turbo"); field("language", "ru")
-                field("prompt", "Апекс, включи фонарик, открой телеграм, поставь будильник, какая погода, стоп.")
+                field("prompt", "Апекс, включи фонарик, открой телеграм, поставь будильник, разбуди в, какая погода, стоп.")
                 dos.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
                 dos.write(wavBytes); dos.writeBytes("\r\n--$boundary--\r\n")
             }
