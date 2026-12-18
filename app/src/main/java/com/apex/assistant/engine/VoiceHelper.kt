@@ -37,8 +37,6 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     var isListening = false
         private set
 
-    private val refVoiceUrl = String(Base64.decode("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL3BldHJpc2hrYXZvbWlkLWh1Yi9BcGV4LUNvcmUvbWFpbi92b2ljZV9yZWYubXAz", Base64.DEFAULT))
-
     init {
         tts = TextToSpeech(act) { st ->
             if (st == TextToSpeech.SUCCESS) {
@@ -58,13 +56,10 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
     private fun tryCloneVoice(clean: String): File? {
         return try {
             val hf = BuildConfig.HF_TOKEN.trim()
-            val base = String(Base64.decode("aHR0cHM6Ly90b255YXNzaS12b2ljZS1jbG9uZS5oZi5zcGFjZQ==", Base64.DEFAULT))
-            val payload = JSONObject().put("data", JSONArray().apply {
-                put(clean)
-                put(JSONObject().put("path", refVoiceUrl).put("meta", JSONObject().put("_type", "gradio.FileData")))
-            }).toString()
+            val base = String(Base64.decode("aHR0cHM6Ly9zZXJnZWV2LXRlY2gtYXBleC12b2ljZS5oZi5zcGFjZQ==", Base64.DEFAULT))
+            val payload = JSONObject().put("data", JSONArray().put(clean)).toString()
             val callConn = (URL("$base/gradio_api/call/predict").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"; doOutput = true; connectTimeout = 4000; readTimeout = 6000
+                requestMethod = "POST"; doOutput = true; connectTimeout = 5000; readTimeout = 8000
                 setRequestProperty("Content-Type", "application/json")
                 if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
             }
@@ -74,7 +69,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             if (eventId.isBlank()) return null
 
             val resConn = (URL("$base/gradio_api/call/predict/$eventId").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4000; readTimeout = 10000
+                connectTimeout = 5000; readTimeout = 20000
                 if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
             }
             if (resConn.responseCode !in 200..299) return null
@@ -82,7 +77,7 @@ class VoiceHelper(private val act: Activity, private val onDoneSpeaking: () -> U
             val audioUrl = Regex("\"url\"\\s*:\\s*\"(https?://[^\"]+)\"").find(sse)?.groupValues?.get(1) ?: return null
 
             val dl = (URL(audioUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4000; readTimeout = 8000
+                connectTimeout = 5000; readTimeout = 10000
                 if (hf.isNotBlank()) setRequestProperty("Authorization", "Bearer $hf")
             }
             if (dl.responseCode in 200..299) {
